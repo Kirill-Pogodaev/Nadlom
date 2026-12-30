@@ -26,6 +26,7 @@ class Particle:
 var particles:Array[Particle]=[]
 var floaters=[]
 var managed=false
+var wake_deck:Callable
 var query_debris:Callable
 # Splash water has few drops but may share the scene with thousands of OBBs.
 # Rebuild only when drops exist. Cells hold indices in registration order.
@@ -205,9 +206,11 @@ func _defer_ripple(body:RigidBody3D,impulse:Vector3,offset:Vector3):
 
 func _resolve_ripples():
 	for body in gentle:
-		if not is_instance_valid(body) or body.freeze:continue
+		if not is_instance_valid(body):continue
 		var sum=gentle[body]
 		if sum[0].length()>body.mass*.065 or sum[1].length()>body.mass*.009:
+			if body.freeze and wake_deck.is_valid():wake_deck.call(body)
+			if body.freeze:continue
 			body.apply_central_impulse(sum[0])
 			body.apply_torque_impulse(sum[1])
 	gentle.clear()
@@ -244,7 +247,7 @@ func _collide_floaters(p:Particle,dt:float):
 		# Equal and opposite impulse, bounded for a stable mobile timestep.
 		var impulse=-move_world*p.mass/maxf(dt,.01)*.025
 		var at=p.position-body.global_position
-		if managed and body.sleeping and item.radius<.59:_defer_ripple(body,impulse.limit_length(.12),at)
+		if managed and (body.freeze or (body.sleeping and item.radius<.59)):_defer_ripple(body,impulse.limit_length(.12),at)
 		else:body.apply_impulse(impulse.limit_length(.12),at)
 		# A projection can cross a cell or even the initial query box.
 		# Continue in the new cell strictly after the current collider.
@@ -297,7 +300,7 @@ func _float_bodies(dt:float):
 				var relative=flow-body.linear_velocity-body.angular_velocity.cross(offset)
 				force+=relative*minf(24.,RHO*volume*.7)*submergence
 				var bounded=force.limit_length(body.mass*gravity.length()*.75)
-				if managed and body.sleeping and item.radius<.59:_defer_ripple(body,bounded*dt,offset)
+				if managed and (body.freeze or (body.sleeping and item.radius<.59)):_defer_ripple(body,bounded*dt,offset)
 				else:body.apply_force(bounded,offset)
 
 func advance(dt:float):

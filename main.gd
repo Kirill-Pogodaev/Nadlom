@@ -1002,6 +1002,7 @@ func fire():
 		var b=hit.collider
 		puff(hit.position,"c2afa0",.18,Vector3.UP*.5,.29)
 		if b is RigidBody3D:
+			if fluid:fluid.wake_deck(b)
 			b.apply_impulse(d*min(320.,b.mass*3.),hit.position-b.position)
 			if slot!=0: fracture.damage_fallen(b,hit.position,d,.45 if slot==3 else .175,false)
 			break
@@ -1122,6 +1123,7 @@ func update_laser_cutter(dt:float):
 		var hp:Vector3=lh.position
 		puff(hp,"38e8ff",.13,Vector3.UP*.6+d*.25,.18,true)
 		if b is RigidBody3D:
+			if fluid:fluid.wake_deck(b)
 			b.apply_impulse(d*min(80.,b.mass*.9),hp-b.position)
 			fracture.damage_fallen(b,hp,d,.17,false)
 			pierced_l.append(b.get_rid())
@@ -1925,6 +1927,7 @@ func drive_step(car):
 		elif other.has_meta("vehicle"):
 			fracture.damage_vehicle(other,point,direction,3,false,strength*.034)
 		elif other is RigidBody3D:
+			if fluid:fluid.wake_deck(other)
 			other.apply_central_impulse(direction*min(other.mass*strength,1600.))
 			fracture.damage_fallen(other,point,direction,strength*.046,false)
 		fracture.damage_vehicle(car,point,-direction,3,false,strength*.032)
@@ -1973,7 +1976,7 @@ func toggle_sim_pause():
 	elif mission and "deck" in mission and is_instance_valid(mission.deck):
 		bodies.append(mission.deck)
 	for b in scraps:
-		if is_instance_valid(b) and b is RigidBody3D: bodies.append(b)
+		if is_instance_valid(b) and b is RigidBody3D and not (fluid and fluid.deck.held.has(b.get_instance_id())): bodies.append(b)
 	if ship:
 		for entry in ship.detached_hulls:
 			var db=entry[0]
@@ -2308,6 +2311,7 @@ func move_player(dt,x,z,choice):
 				if push_dir.length_squared()>0.01:
 					push_dir=push_dir.normalized()
 					var push_force=clampf(hspd*26.0,36.0,220.0)
+					if fluid:fluid.wake_deck(obj)
 					obj.sleeping=false
 					obj.apply_impulse(push_dir*push_force,col.get_position()-obj.global_position)
 		if not blast_velocity.is_zero_approx():

@@ -8,7 +8,7 @@ static API(ObjectGetInstanceFromId) by_id;
 static API(ObjectCastTo) cast_object;
 static void *rigid_tag,*multi_tag;
 typedef GDExtensionMethodBindPtr Method;
-static Method d_linear_damp,d_angular_damp,d_count,d_transform,d_main,d_pose,d_lin,d_ang,d_sleep,d_frozen,d_deleted,d_inside,d_contacts,
+static Method d_linear_damp,d_angular_damp,d_count,d_transform,d_main,d_pose,d_set_pose,d_lin,d_ang,d_sleep,d_frozen,d_deleted,d_inside,d_contacts,
               d_impulse,d_spin,d_force,d_torque,d_constant,d_current;
 static GDExtensionPtrUtilityFunction d_sine,d_power;
 static int d_ready;
@@ -44,6 +44,7 @@ static void debris_init(void){
     id_at=(API(PackedInt64ArrayOperatorIndexConst))api("packed_int64_array_operator_index_const");
     d_main=debris_method("Thread","is_main_thread",2240911060u);
     d_pose=debris_method("Node3D","get_global_transform",3229777777u);
+    d_set_pose=debris_method("Node3D","set_global_transform",2952846383u);
     d_deleted=debris_method("Object","is_queued_for_deletion",36873697);
     d_inside=debris_method("Node","is_inside_tree",36873697);
 #define RBIND(method,hash) debris_method("RigidBody3D",method,hash)
@@ -61,7 +62,7 @@ static void debris_init(void){
     d_constant=RBIND("set_constant_force",3460891852u);
     d_current=RBIND("get_constant_force",3360562783u);
 #undef RBIND
-    d_ready=rigid_tag && by_id && cast_object && id_array && id_at && d_main && d_pose &&
+    d_ready=rigid_tag && by_id && cast_object && id_array && id_at && d_main && d_pose && d_set_pose &&
         d_lin && d_ang && d_sleep && d_frozen && d_deleted && d_inside && d_contacts &&
         d_impulse && d_spin && d_force && d_torque && d_constant && d_current && d_linear_damp && d_angular_damp &&
         d_sine && d_power && water_ptrcall;
@@ -70,12 +71,13 @@ static inline int body_flag(void *obj, Method fn){
     GDExtensionBool result=0;
     water_ptrcall(fn,obj,0,&result);return result!=0;
 }
-static inline void *debris_body(int64_t id){
+static inline void *debris_object(int64_t id,int include_fixed){
     void *obj=by_id((uint64_t)id);
     if(!obj || !cast_object(obj,rigid_tag) || body_flag(obj,d_deleted) ||
-       !body_flag(obj,d_inside) || body_flag(obj,d_frozen))return 0;
+       !body_flag(obj,d_inside) || (!include_fixed && body_flag(obj,d_frozen)))return 0;
     return obj;
 }
+static inline void *debris_body(int64_t id){return debris_object(id,0);}
 static inline V body_read(void *obj,Method fn){
     V v;water_ptrcall(fn,obj,0,&v);return v;
 }
@@ -119,15 +121,18 @@ static int in_hold(V p){
     const void *args[2]={&v,&k};d_power(&w,args,2);
     return absf(p.z)<max(.35f,(float)(5.*w));
 }
-/* The first 32 floats are a frame header. Each entry below occupies exactly
- * 32 floats. Indices into this array never double as object ids. */
-enum { D_HEAD=32, D_ROW=32, D_HOLD=1, D_SEA=2 };
+/* The first 33 floats are a frame header. Each entry below occupies exactly
+ * 46 floats. Indices into this array never double as object ids. */
+enum { D_HEAD=33, D_ROW=46, D_HOLD=1, D_SEA=2 };
 typedef struct {
     V half; float mass,drag,volume,span,ratio;          /* 0..7, immutable */
     float calm,full,locked,source,wet,lod,interval,age; /* 8..15 */
     V accel,torque;                                    /* 16..21, SI */
     float wave,slope,elapsed,anchor,ready,settled;      /* 22..27 */
     float air_linear,air_angular,friction,probes;              /* 28..31 */
+    float deck; /* 32: 0 free, 1 floor, -1 overhead, 2 water release requested */
+    Axes deck_axes; V deck_pos; /* 33..44, hull frame, metres, no scale */
+    float deck_next; /* 45: link to another event in this tick, one-based */
 } Debris;
 SEVER_STATIC_ASSERT(sizeof(Debris)==D_ROW*sizeof(float),"debris layout");
 static inline int small_chip(const Debris *r){return r->span<=.68f && r->volume<=.14f;}
@@ -211,15 +216,19 @@ static void debris_pack(const float *s,const int64_t *ids,float *moving,int n,in
     Axes hull=hull_axes(s);
     for(int j=0;j<n;j++){
         const Debris *r=rows+j;
-        void *obj=debris_body(ids[j]);if(!obj || !(r->mass>0))continue;
+        void *obj=debris_object(ids[j],r->deck!=0);if(!obj || !(r->mass>0))continue;
         Pose t;water_ptrcall(d_pose,obj,0,&t);
         V p=hull_position(s,hull,t.pos);
         if(absf(p.x)>22.5f || absf(p.y)>2.4f || absf(p.z)>5.4f || !in_hold(p))continue;
         Axes a=axes_of(&t);
-        int asleep=body_flag(obj,d_sleep);
+        int asleep=r->deck!=0 || body_flag(obj,d_sleep);
         V v=asleep?(V){0}:body_read(obj,d_lin);
         float mode=r->drag;
-        if(small_chip(r) && s[22]==0){
+        /* A support is stationary in the fluid frame. Keep the OBB and
+         * fluid reactions even though Jolt no longer integrates this body. */
+        if(r->deck!=0){
+            mode=phase_due((int)s[20],j,3)?r->drag:-r->drag;
+        }else if(small_chip(r) && s[22]==0){
             float m=asleep?0:motion(r,v,body_read(obj,d_ang));
             int period=sample_period(r,m);
             if(asleep && r->ratio<.96f && r->settled)
@@ -251,14 +260,35 @@ static void debris_apply(float *s,const int64_t *ids,const float *packet,const i
         if(!(b->dynamic>0 && b->pad[1]>=1 && b->pad[1]<=n && b->pad[1]<=count))continue;
         int j=(int)b->pad[1]-1;
         if(ids[j]!=launch[j])continue;
-        void *obj=debris_body(ids[j]);if(!obj)continue;
         Debris *r=rows+j;
+        void *obj=debris_object(ids[j],r->deck!=0);if(!obj)continue;
         float mass=r->mass;
         if(!(mass>0))continue;
         V impulse=world_v(hull,b->impulse);
         V torque=world_v(hull,b->torque);
         float mode=b->pad[0];
         V a=limit(mul(impulse,1.f/(mass*dt)),24.f);
+        if(r->deck!=0){
+            /* Release on lift, a strong current, or a genuine impact.
+             * The main thread restores dynamics before applying the load. */
+            r->wet=length2(a)>.0001f;
+            r->lod=mode<0;
+            r->source=D_HOLD;
+            r->age=0;
+            V load=sub(a,(V){0,s[3],0});
+            float normal=dot(load,hull.y);
+            float across=length2(sub(load,mul(hull.y,normal)));
+            float friction=absf(normal)*r->friction;
+            int lifted=r->deck<0 ? normal<.25f :
+                (normal>-.2f || a.y < -4.f || (r->ratio>=1.f && r->wet));
+            if(lifted || across>max(1.44f,friction*friction)
+               || length2(torque)>mass*mass*dt*dt*2.25f){
+                r->deck=2;
+                r->accel=limit(impulse,mass*dt*24.f);
+                r->torque=limit(torque,mass*dt*3.f);
+            }
+            continue;
+        }
         if(r->source!=D_HOLD){
             clear_fluid(obj,r);r->source=D_HOLD;
         }
@@ -431,13 +461,39 @@ static void sea_step(float *s,void *obj,Debris *r,const Pose *t,int slot){
     r->torque=cross(center,lift);
     emit_force(obj,r,axes,omega);
 }
+/* Keep frozen chips in their original scene and draw pages. Transform
+ * once per physics tick before interpolation. Only exceptional events
+ * (new pressure, contact with a moving body, reaching the sea) need a
+ * script lookup. No Godot object access from a worker thread. */
+static void follow_deck(float *s,Axes hull,Debris *r,int64_t id,int slot){
+    void *obj=debris_object(id,1);
+    if(!obj)return;
+    V x=world_v(hull,r->deck_axes.x),y=world_v(hull,r->deck_axes.y),z=world_v(hull,r->deck_axes.z);
+    V p=add(from_row(s+4),world_v(hull,r->deck_pos));
+    Pose pose={{{x.x,y.x,z.x},{x.y,y.y,z.y},{x.z,y.z,z.z}},p};
+    const void *args[1]={&pose};
+    water_ptrcall(d_set_pose,obj,args,0);
+    int splash=p.y<=.41f*absf(s[18])+.55f*absf(s[19])+.6f && !in_hold(mul(r->deck_pos,1.f/1.8f));
+    if(r->deck<0)r->age+=s[1];
+    if(r->deck==2 || (r->deck<0 && (s[7]<=0 || r->age>.36f)) || splash || supported(obj)){
+        r->deck_next=s[32];
+        s[32]=(float)(slot+1);
+    }
+}
 static void debris_step(float *s,const int64_t *ids,int n){
     Debris *rows=(Debris*)(s+D_HEAD);
     Axes hull=hull_axes(s);
     for(int k=23;k<=27;k++)s[k]=0;
+    s[32]=0;
     float dt=s[1];
     for(int j=0;j<n;j++){
         Debris *r=rows+j;
+        if(r->deck!=0){
+            follow_deck(s,hull,r,ids[j],j);
+            if(r->wet){s[23]+=1;if(r->lod)s[24]+=1;}
+            s[25]+=1;
+            continue;
+        }
         void *obj=debris_body(ids[j]);if(!obj || !(r->mass>0))continue;
         Pose t;water_ptrcall(d_pose,obj,0,&t);
         r->full=max(0,r->full-dt);

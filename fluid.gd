@@ -3,8 +3,9 @@ extends RefCounted
 # Ship debris also samples the actual sea height used by ship.gd. Particle
 # contacts and all large hull fragments retain their separate physical paths.
 const Materials=preload("res://debris_material.gd")
-const HEAD=32
-const ROW=32
+const HEAD=33
+const ROW=46
+var deck=preload("res://deck_rest.gd").new()
 const BOX=27
 var ids=PackedInt64Array()
 var slots={}
@@ -36,6 +37,7 @@ func _init(game):
 	solver.drain_y=-.25
 	g.world.add_child(solver)
 	solver.managed=true
+	solver.wake_deck=wake_deck
 	solver.query_debris=query_debris
 	g.fracture.flow=self
 	runtime.resize(HEAD)
@@ -86,6 +88,7 @@ func register_floater(body:RigidBody3D,size:Vector3):
 	body.tree_exiting.connect(unregister.bind(id),CONNECT_ONE_SHOT)
 
 func unregister(id:int):
+	deck.forget(id)
 	if not slots.has(id):return
 	var j:int=slots[id]
 	var last=ids.size()-1
@@ -145,6 +148,9 @@ func query_debris(low:Vector3,high:Vector3,h:float)->PackedFloat32Array:
 	candidates.resize(8+ids.size())
 	return ClassDB.class_call_static(&"SeverWater",&"debris_query",runtime,ids,candidates)
 
+func wake_deck(r:RigidBody3D):
+	deck.wake(self,r)
+
 func step(dt:float):
 	step_us=0
 	if ids.is_empty() or not g.ship or dt<=0.:return
@@ -161,6 +167,7 @@ func step(dt:float):
 	runtime[29]=1./g.fluid_hz
 	runtime[31]=ship.lin_vel.y
 	runtime=ClassDB.class_call_static(&"SeverWater",&"debris_step",runtime,ids)
+	deck.update(self,ship,dt)
 	step_us=Time.get_ticks_usec()-start
 
 func snapshot()->Array:

@@ -110,6 +110,7 @@ func freeze(scraps:Array,fluid):
 		elif body.linear_velocity.length_squared()<.0004 and body.angular_velocity.length_squared()<.01:still+=1
 		if body.max_contacts_reported>0 and body.get_contact_count()>0:touching+=1
 	var water=fluid.snapshot() if fluid else [0,0,0]
+	var held=fluid.deck.held.size() if fluid and "deck" in fluid else 0
 	var total=0
 	var step=0
 	var count=0
@@ -135,7 +136,7 @@ func freeze(scraps:Array,fluid):
 		flow+=exchange[j]
 		force+=hydro[j]
 		jobs+=solves[j]
-	lines.append("Всего %d    •    Активны %d    •    Спят %d"%[n,n-asleep-fixed,asleep]+("    •    Фикс. %d"%fixed if fixed else ""))
+	lines.append("Всего %d    •    Активны %d    •    Спят %d"%[n,n-asleep-fixed,asleep]+("   •   Закреплено %d"%held if held else ("    •    Фикс. %d"%fixed if fixed else "")))
 	lines.append("В воде %d    •    Лёгкий режим %d    •    С контактом %d"%[water[1],water[2],touching])
 	if ms.size()>0 and total>0:
 		heading+="   /   %.1f с    •    %.2f тика/кадр    •    Физика %.1f мс/кадр"%[total*.000001,float(count)/ms.size(),step/(1000.*ms.size())]

@@ -1153,6 +1153,7 @@ func blast(at,r,chained):
 		var speed=max(.15,1.-at.distance_to(body.position)/r)
 		if body is RigidBody3D:
 			var impulse=(at.direction_to(body.position)+Vector3.UP*.6)*speed*min(9.*body.mass,2900.)
+			if flow:flow.wake_deck(body)
 			body.apply_central_impulse(impulse)
 			if body.collision_layer==4 and not chained:
 				damage_fallen(body,at,Vector3.ZERO,r*.49,true)

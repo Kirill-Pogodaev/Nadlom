@@ -204,6 +204,7 @@ func build():
 	var profile=g.water_profile()
 	hold=preload("res://hold.gd").new(g.HOLD_COUNTS[profile],[.44,.38,.34,.30,.28][profile],2+g.fluid_quality,.88)
 	hold.attach(hull)
+	if g.fluid is Object and g.fluid.has_method("wake_deck"):g.fluid.deck.enabled=true
 	base_panel_count=panels.size()
 	for b in panels: anchor(b)
 	draws=preload("res://ship_draw.gd").new()
@@ -669,6 +670,7 @@ func damage(point,radius,dir,blast=true,slot=-1):
 				g.puff(point,"ffac4e",.13,Vector3(randf_range(-2.,2.),randf_range(1.,3.),randf_range(-2.,2.)),.43,true)
 
 func remove_panel(b):
+	if g.fluid is Object and g.fluid.has_method("wake_deck"):g.fluid.deck.topology_changed=true
 	restore_panel(b)
 	section_dirty=true
 	hold.dirty=true
