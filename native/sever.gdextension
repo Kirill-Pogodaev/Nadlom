@@ -1,0 +1,10 @@
+[configuration]
+entry_symbol="sever_init"
+compatibility_minimum="4.8"
+reloadable=false
+
+[libraries]
+linux.x86_64="res://native/libsever.x86_64.so"
+windows.x86_64="res://native/libsever.windows.x86_64.dll"
+android.arm64="res://native/libsever.arm64.so"
+android.arm32="res://native/libsever.arm32.so"
