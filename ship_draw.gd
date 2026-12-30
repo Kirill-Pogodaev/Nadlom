@@ -15,6 +15,7 @@ var safe_motion2:=0.
 var previous_scale:=0.
 var cube:=BoxMesh.new()
 var tubes={}
+var sight=preload("res://water_view.gd").new()
 
 class Slot:
 	var original:MeshInstance3D
@@ -26,6 +27,8 @@ class Slot:
 
 class Page extends MultiMeshInstance3D:
 	var active:Array[Slot]=[]
+	var hull_box:AABB
+	var shadow_mode:int
 
 	func insert(item:Slot):
 		item.index=active.size()
@@ -74,14 +77,17 @@ func tube_for(src:CylinderMesh)->CylinderMesh:
 		tubes[k]=unit
 	return tubes[k]
 
-func build(panels:Dictionary,doors:Array):
+func build(panels:Dictionary,doors:Array,hold,sea):
+	sight.hold=hold
+	sight.sea=sea
 	name="HullDraw"
 	rest=global_transform
 	last_pose=rest
 	var moving={}
-	for door in doors:moving[door.leaf]=true
+	for door in doors:moving[door.leaf]=door
 	var groups={}
 	for body in panels:
+		sight.register_wall(body,moving.get(body,{}),ANCHORED)
 		if moving.has(body):continue
 		for n in body.get_children():
 			if not n is MeshInstance3D or not n.visible or n.get_child_count()!=0:continue
@@ -131,12 +137,17 @@ func build(panels:Dictionary,doors:Array):
 		page.material_override=batch_material(key[1])
 		page.layers=key[3]
 		page.cast_shadow=key[4]
+		page.shadow_mode=key[4]
+		var base_box:AABB=mm.mesh.get_aabb()
+		page.hull_box=items[0][2]*base_box
+		if page.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_ON:sight.pages.append(page)
 		for in_page in items:
 			var body=in_page[0]
 			var item=Slot.new()
 			item.original=in_page[1]
 			item.pose=in_page[2]
 			item.page=page
+			page.hull_box=page.hull_box.merge(item.pose*base_box)
 			if not owners.has(body):owners[body]=[]
 			owners[body].append(item)
 			var radius=item.original.visibility_range_end
@@ -161,6 +172,7 @@ func contains(body,primary)->bool:
 # A changed panel returns to ordinary nodes before its children, material
 # or ownership are changed. Swap removal leaves no invisible dummy slots.
 func restore(body):
+	sight.forget(body)
 	if not owners.has(body):return
 	for item:Slot in owners[body]:
 		if item.watch>=0:
@@ -178,9 +190,9 @@ func _process(_dt):
 		var delta=rest*t.affine_inverse()
 		for mat in paints:mat.set_shader_parameter(&"world_to_rest",delta)
 		last_pose=t
-	if ranged.is_empty():return
 	var cam=get_viewport().get_camera_3d()
-	if not cam:return
+	sight.update(cam,t)
+	if ranged.is_empty() or not cam:return
 	var eye=t.affine_inverse()*cam.get_camera_transform().origin
 	# Within this distance no detail can have crossed its cutoff (triangle
 	# inequality). Slot removal only makes the bound more conservative.

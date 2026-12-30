@@ -208,7 +208,8 @@ func build():
 	for b in panels: anchor(b)
 	draws=preload("res://ship_draw.gd").new()
 	hull.add_child(draws)
-	draws.build(panels,interior.doors)
+	hold.deferred_upload=not g.demo
+	draws.build(panels,interior.doors,hold,g.harbour.sea_node if g.harbour else null)
 	update_sea()
 	refresh_portals()
 

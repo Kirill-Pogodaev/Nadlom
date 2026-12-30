@@ -1374,7 +1374,7 @@ func draw_diagnostics():
 		for j in debris_meter.lines.size():txt(508,top+50+35*j,debris_meter.lines[j],19 if j==debris_meter.lines.size()-2 else 20)
 	if rows:
 		rect(485,390,728,260,"14242aef")
-		txt(508,407,"ВОДА В КОРПУСЕ",18,GOLD)
+		txt(508,407,"ВОДА В КОРПУСЕ   •   Сетка — "+ship.hold.render_state,18,GOLD)
 		txt(508,445,"Частиц %d   •   Потоков до %d"%[int(ship.hold.state[0]),sampler.max_workers],21)
 		for j in rows.size():txt(508,484+37*j,rows[j],20)
 

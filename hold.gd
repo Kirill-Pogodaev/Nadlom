@@ -12,6 +12,16 @@ var mesh:MultiMesh
 var renderer:MultiMeshInstance3D
 var surface_mesh:ArrayMesh
 var surface_node:MeshInstance3D
+# Latest completed geometry, separate from the worker's next in-flight step.
+# The viewport may skip upload, but never changes particle state or timing.
+var deferred_upload=false
+var pending_surface:Array=[]
+var surface_bounds:=AABB()
+var regions:=PackedVector3Array()
+enum Surface { EMPTY, DRAW, OUTSIDE, BLOCKED }
+const SURFACE_TEXT=["пусто","в кадре","за кадром","за стеной"]
+var render_state:="пусто"
+var surface_uploads:=0
 var dirty=true
 var elapsed=0.
 var bodies=[]
@@ -140,7 +150,7 @@ func _clear_empty():
 	queued_pumps=0
 	admit_from=-1
 	pending_step=false
-	if surface_mesh:surface_mesh.clear_surfaces()
+	if surface_mesh:_clear_surface()
 	if mesh:mesh.visible_instance_count=0
 
 func _check_grid()->bool:
@@ -190,16 +200,8 @@ func integrate(dt:float,moving:PackedFloat32Array=PackedFloat32Array()):
 	if not _check_grid():return
 	if count==0:_clear_empty()
 	if surface_mesh:
-		surface_mesh.clear_surfaces()
 		if count:
-			var res:Array=ClassDB.class_call_static(&"SeverWater",&"surface",state)
-			if res.size()==3 and res[2].size()>0:
-				var arrays=[]
-				arrays.resize(Mesh.ARRAY_MAX)
-				arrays[Mesh.ARRAY_VERTEX]=res[0]
-				arrays[Mesh.ARRAY_NORMAL]=res[1]
-				arrays[Mesh.ARRAY_INDEX]=res[2]
-				surface_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+			_set_surface(ClassDB.class_call_static(&"SeverWater",&"surface",state))
 	elif mesh:
 		mesh.visible_instance_count=count
 		if count: mesh.buffer=state.slice(start+walls.size()+moving.size())
@@ -258,6 +260,49 @@ func step(ship,dt):
 		body.apply_central_impulse(orientation*force.limit_length(body.mass*dt*24.))
 		body.apply_torque_impulse(orientation*read_vector(state,ofs+22).limit_length(body.mass*dt*3.))
 
+func _clear_surface():
+	pending_surface=[]
+	surface_bounds=AABB()
+	regions=PackedVector3Array()
+	render_state=SURFACE_TEXT[Surface.EMPTY]
+	if surface_mesh.get_surface_count():surface_mesh.clear_surfaces()
+
+func _set_surface(data:Array):
+	if data.size()<3 or data[2].is_empty():
+		_clear_surface()
+		return
+	pending_surface=data
+	regions=data[3] if data.size()==4 else PackedVector3Array()
+	if regions.size()>=2 and deferred_upload:
+		surface_bounds=AABB(regions[0],regions[1]-regions[0]).grow(.001)
+	else:
+		present_surface(Surface.DRAW)
+		surface_bounds=surface_mesh.get_aabb()
+
+func touches_surface(box:AABB)->bool:
+	if not box.intersects(surface_bounds):return false
+	if regions.size()<4:return true
+	for i in range(2,regions.size(),2):
+		var lo=regions[i]
+		var hi=regions[i+1]
+		if box.intersects(AABB(lo,hi-lo)):return true
+	return false
+
+func present_surface(reason:Surface):
+	render_state=SURFACE_TEXT[reason]
+	var show_surface=reason==Surface.DRAW
+	if show_surface and not pending_surface.is_empty():
+		var arrays=[]
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX]=pending_surface[0]
+		arrays[Mesh.ARRAY_NORMAL]=pending_surface[1]
+		arrays[Mesh.ARRAY_INDEX]=pending_surface[2]
+		surface_mesh.clear_surfaces()
+		surface_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+		pending_surface=[]
+		surface_uploads+=1
+	if surface_node.visible!=show_surface:surface_node.visible=show_surface
+
 func _worker_solve():
 	var begin=Time.get_ticks_usec()
 	work_state=ClassDB.class_call_static(&"SeverWater",&"solve",work_state)
@@ -271,7 +316,7 @@ func _worker_solve():
 			WorkerThreadPool.wait_for_group_task_completion(gid)
 		else:
 			ClassDB.class_call_static(&"SeverWater",&"surface_slice",work_state,0,1)
-		work_mesh=ClassDB.class_call_static(&"SeverWater",&"surface_finish",work_state)
+		work_mesh=ClassDB.class_call_static(&"SeverWater",&"surface_finish_bounded",work_state)
 	else:
 		work_mesh=[]
 	work_us=Time.get_ticks_usec()-begin
@@ -307,15 +352,7 @@ func _apply_completed():
 	if count==0:
 		_clear_empty()
 		work_mesh=[]
-	if surface_mesh:
-		surface_mesh.clear_surfaces()
-		if work_mesh.size()==3 and work_mesh[2].size()>0:
-			var arrays=[]
-			arrays.resize(Mesh.ARRAY_MAX)
-			arrays[Mesh.ARRAY_VERTEX]=work_mesh[0]
-			arrays[Mesh.ARRAY_NORMAL]=work_mesh[1]
-			arrays[Mesh.ARRAY_INDEX]=work_mesh[2]
-			surface_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	if surface_mesh and count:_set_surface(work_mesh)
 	if debris_flow:debris_flow.apply_debris(state,work_orient,launch_ids)
 	for entry in work_bodies:
 		var body=entry[0]

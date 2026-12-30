@@ -5,7 +5,7 @@
 #define API(n) GDExtensionInterface##n
 static API(GetProcAddress) api;
 static GDExtensionClassLibraryPtr library;
-static uint64_t names[24], empty;
+static uint64_t names[25], empty;
 static GDExtensionVariantGetInternalPtrFunc get_array, get_vec3_arr, get_int32_arr, get_arr;
 static API(PackedFloat32ArrayOperatorIndex) data_at;
 static API(PackedFloat32ArrayOperatorIndexConst) read_at;
@@ -62,7 +62,65 @@ static void call(void *u,void *self,const void *const *args,GDExtensionInt n,voi
     p[63]=water_read_ticks && water_time?(float)water_pair_us:-1.f;
     err->error=GDEXTENSION_CALL_OK;
 }
-static void pack_surface_result(void *ret) {
+/* Keep the mesh a single transparent draw. Pack tight per-region bounds
+ * as pairs of Vector3, starting with the entire mesh. Every Surface Nets
+ * quad emits six consecutive indices. Include ALL its points in one bin,
+ * even at boundaries, so no triangle falls through a gap between bins.
+ * Like sn_verts this scratch space belongs only to the meshing worker. */
+#define VIEW_NX ((SN_GX+7)/8)
+#define VIEW_NY ((SN_GY+7)/8)
+#define VIEW_NZ ((SN_GZ+3)/4)
+#define VIEW_BINS (VIEW_NX*VIEW_NY*VIEW_NZ)
+typedef struct { V lo,hi; } ViewBox;
+static void include_point(ViewBox *box,V p) {
+    if(p.x<box->lo.x)box->lo.x=p.x; if(p.x>box->hi.x)box->hi.x=p.x;
+    if(p.y<box->lo.y)box->lo.y=p.y; if(p.y>box->hi.y)box->hi.y=p.y;
+    if(p.z<box->lo.z)box->lo.z=p.z; if(p.z>box->hi.z)box->hi.z=p.z;
+}
+static void pack_view_boxes(void *slot) {
+    static ViewBox boxes[VIEW_BINS+1];
+    static int map[VIEW_BINS];
+    int count=0;
+    for(int i=0;i<VIEW_BINS;i++)map[i]=0;
+    for(int i=0;i<sn_icount;i+=6) {
+        int id=sn_idx[i];
+        int key=sn_cx[id]/8+VIEW_NX*(sn_cy[id]/8+VIEW_NY*(sn_cz[id]/4));
+        int bin=map[key];
+        if(!bin) {
+            bin=map[key]=++count;
+            boxes[bin].lo=boxes[bin].hi=sn_verts[id];
+        }
+        for(int k=0;k<6;k++)include_point(boxes+bin,sn_verts[sn_idx[i+k]]);
+    }
+    if(count) {
+        boxes[0]=boxes[1];
+        for(int i=2;i<=count;i++) {
+            include_point(boxes,boxes[i].lo);
+            include_point(boxes,boxes[i].hi);
+        }
+    } else boxes[0]=(ViewBox){0};
+    uint64_t raw[8],result[6],length[6],tmp[6]={0};
+    vec3_arr_ctor(raw,0);
+    from_vec3_arr(result,raw);
+    drop_vector_array(raw);
+    int64_t n=2*(count+1);
+    from_int(length,&n);
+    const void *args[1]={length};
+    GDExtensionCallError err={0};
+    vcall(result,names+6,args,1,tmp,&err);
+    destroy(tmp);destroy(length);
+    float *out=(float*)vec3_at(get_vec3_arr(result),0);
+    for(int i=0;i<=count;i++) {
+        out[i*6]=boxes[i].lo.x; out[i*6+1]=boxes[i].lo.y; out[i*6+2]=boxes[i].lo.z;
+        out[i*6+3]=boxes[i].hi.x; out[i*6+4]=boxes[i].hi.y; out[i*6+5]=boxes[i].hi.z;
+    }
+    copy(slot,result);
+    destroy(result);
+}
+/* The extra bounds belong to this exact immutable snapshot. The legacy
+ * APIs keep returning three arrays. Do not query shared grids on the main
+ * thread while the worker is already processing the next step. */
+static void pack_surface_result(void *ret,int bounds) {
     uint8_t raw_v[64], raw_n[64], raw_i[64], raw_a[64];
     vec3_arr_ctor(raw_v, 0);
     vec3_arr_ctor(raw_n, 0);
@@ -82,7 +140,7 @@ static void pack_surface_result(void *ret) {
     drop_array(raw_a);
     GDExtensionCallError cerr;
     cerr.error=GDEXTENSION_CALL_OK; cerr.argument=0; cerr.expected=0;
-    int64_t nv=sn_vcount, ni=sn_icount, na=3;
+    int64_t nv=sn_vcount, ni=sn_icount, na=3+bounds;
     const void *parg[1]={varg};
     from_int(varg, &nv);
     vcall(vv, names+6, parg, 1, vtmp, &cerr); destroy(vtmp); destroy(varg);
@@ -108,6 +166,7 @@ static void pack_surface_result(void *ret) {
     copy(arr_at(ap,0), vv);
     copy(arr_at(ap,1), vn);
     copy(arr_at(ap,2), vi);
+    if(bounds)pack_view_boxes(arr_at(ap,3));
     destroy(vv); destroy(vn); destroy(vi);
     destroy(ret);
     copy(ret, va);
@@ -155,7 +214,7 @@ static void call_surface_finish(void *u,void *self,const void *const *args,GDExt
     const float *p=read_at(get_array((void*)args[0]),0);
     if(!(p[7]>=1 && p[7]<=MAXP && p[0]>=0 && p[0]<=p[7] && p[1]>=.14f && p[1]<=.95f))return;
     build_surface_finish(p);
-    pack_surface_result(ret);
+    pack_surface_result(ret,u!=0);
     err->error=GDEXTENSION_CALL_OK;
 }
 static void call_scan_portals(void *u,void *self,const void *const *args,GDExtensionInt n,void *ret,GDExtensionCallError *err) {
@@ -208,7 +267,7 @@ static void call_surface(void *u,void *self,const void *const *args,GDExtensionI
         build_surface(p, nb);
     else
         build_surface(p, 0);
-    pack_surface_result(ret);
+    pack_surface_result(ret,0);
     err->error=GDEXTENSION_CALL_OK;
 }
 static void unused_free(void *u,void *i){}
@@ -242,6 +301,7 @@ static void startup(void *u,GDExtensionInitializationLevel level) {
     name(names+21,"debris_draw",0);
     name(names+22,"mesh_id",0);
     name(names+23,"debris_query",0);
+    name(names+24,"surface_finish_bounded",0);
     static GDExtensionClassCreationInfo6 spec={.is_abstract=1,.is_exposed=1,.free_instance_func=unused_free};
     ((API(ClassdbRegisterExtensionClass6))api("classdb_register_extension_class6"))(library,names,names+1,&spec);
     register_debris();
@@ -273,6 +333,9 @@ static void startup(void *u,GDExtensionInitializationLevel level) {
     GDExtensionClassMethodInfo sfmethod={.name=names+9,.call_func=call_surface_finish,.method_flags=49,
         .has_return_value=1,.return_value_info=&arr_info,.argument_count=1,.arguments_info=&info,.arguments_metadata=&meta};
     ((API(ClassdbRegisterExtensionClassMethod))api("classdb_register_extension_class_method"))(library,names,&sfmethod);
+    sfmethod.name=names+24;
+    sfmethod.method_userdata=names+24;
+    ((API(ClassdbRegisterExtensionClassMethod))api("classdb_register_extension_class_method"))(library,names,&sfmethod);
     GDExtensionClassMethodInfo scmethod={.name=names+12,.call_func=call_scan_portals,.method_flags=49,
         .has_return_value=1,.return_value_info=&vec3a_info,.argument_count=3,.arguments_info=scan_args,.arguments_metadata=slice_meta};
     ((API(ClassdbRegisterExtensionClassMethod))api("classdb_register_extension_class_method"))(library,names,&scmethod);
@@ -281,7 +344,7 @@ static void shutdown(void *u,GDExtensionInitializationLevel level){
     if(level!=GDEXTENSION_INITIALIZATION_SCENE)return;
     ((API(ClassdbUnregisterExtensionClass))api("classdb_unregister_extension_class"))(library,names);
     GDExtensionPtrDestructor drop=((API(VariantGetPtrDestructor))api("variant_get_ptr_destructor"))(GDEXTENSION_VARIANT_TYPE_STRING_NAME);
-    for(int i=0;i<24;i++)drop(names+i);
+    for(int i=0;i<25;i++)drop(names+i);
     release_dynamic_links();
     water_pool_shutdown();
 }
