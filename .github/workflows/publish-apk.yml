@@ -1,0 +1,22 @@
+name: Publish Android APK
+on:
+  push:
+    branches: [publish-port4-apk]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify and publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat release/part-00 release/part-01 > Nadlom-Port4.apk
+          printf '%s  %s\n' ec476dfa85ace2a01606fd4083dea47a4792f70c9ba3632c7a44fbbf7573f658 Nadlom-Port4.apk | sha256sum --check
+          gh release upload v0.30.1-port.4 Nadlom-Port4.apk --repo "$GITHUB_REPOSITORY"
+          gh release edit v0.30.1-port.4 --draft=false --repo "$GITHUB_REPOSITORY"
