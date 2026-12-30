@@ -27,9 +27,23 @@ var next_draw=0
 var stopped=false
 var lines=[]
 var heading="ОБЛОМКИ И КАДР"
+var cut_times=PackedInt64Array()
+var cut_cost=PackedInt32Array()
+var link_cost=PackedInt32Array()
+var cuts=0
+
+# Damage events only. Timings end before the next water and Jolt steps.
+func cut(started:int,before_links:int):
+	if stopped:return
+	var end=Time.get_ticks_usec()
+	var i=cuts%CAP
+	cut_times[i]=end
+	cut_cost[i]=end-started
+	link_cost[i]=end-before_links
+	cuts+=1
 
 func _init():
-	for array in [time,frame,physics,steps,bend,moves,exchange,vessel,hydro,solves]:array.resize(CAP)
+	for array in [time,frame,physics,steps,bend,moves,exchange,vessel,hydro,solves,cut_times,cut_cost,link_cost]:array.resize(CAP)
 
 func begin():
 	if ticks==0:start=Time.get_ticks_usec()
@@ -153,3 +167,17 @@ func freeze(scraps:Array,fluid):
 		if fluid:status+="  •  Судно %.2f мс/тик"%(hull/(1000.*count))
 		lines.append(status)
 	lines.append(("Вызовов отрисовки %d"%draw_calls if draw_calls>=0 else "Отрисовка —")+"    •    "+memory())
+	var ncuts=0
+	var cost=0
+	var peak=0
+	var links=0
+	var since=last-total if total else Time.get_ticks_usec()-WINDOW
+	for k in mini(cuts,CAP):
+		var i=(cuts-1-k)%CAP
+		if cut_times[i]<since:break
+		ncuts+=1
+		cost+=cut_cost[i]
+		peak=maxi(peak,cut_cost[i])
+		links+=link_cost[i]
+	if ncuts:
+		lines.append("Разрушение ×%d  •  среднее %.2f мс  •  пик %.2f  •  связи %.2f мс"%[ncuts,cost*.001/ncuts,peak*.001,links*.001/ncuts])

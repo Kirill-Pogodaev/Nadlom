@@ -23,6 +23,9 @@ const SURFACE_TEXT=["пусто","в кадре","за кадром","за ст�
 var render_state:="пусто"
 var surface_uploads:=0
 var dirty=true
+# The main thread can prepare static walls while the worker is running.
+# Only the next _pack_colliders consumes them, keeping the old job intact.
+var walls_prepared=false
 var elapsed=0.
 var bodies=[]
 var debris_flow
@@ -177,6 +180,7 @@ func _pack_colliders(start:int,moving:PackedFloat32Array):
 	if dirty:
 		state.append_array(walls)
 		dirty=false
+		walls_prepared=false
 	state.append_array(moving)
 	if render_floats():state.resize(state.size()+render_floats())
 
@@ -214,7 +218,7 @@ func collide_with_ship(ship)->PackedFloat32Array:
 		if not is_instance_valid(entry.leaf) or not ship.panels.has(entry.leaf): continue
 		leaves[entry.leaf]=true
 		body_box(moving,entry.leaf.transform,entry.leaf.get_meta("size"))
-	if dirty:
+	if dirty and not walls_prepared:
 		walls.clear()
 		for b in ship.panels:
 			if leaves.has(b) or b.position.y>2.3: continue

@@ -5,7 +5,7 @@
 #define API(n) GDExtensionInterface##n
 static API(GetProcAddress) api;
 static GDExtensionClassLibraryPtr library;
-static uint64_t names[25], empty;
+static uint64_t names[26], empty;
 static GDExtensionVariantGetInternalPtrFunc get_array, get_vec3_arr, get_int32_arr, get_arr;
 static API(PackedFloat32ArrayOperatorIndex) data_at;
 static API(PackedFloat32ArrayOperatorIndexConst) read_at;
@@ -44,6 +44,7 @@ static int enough(void *v, int last) {
     return valid && !oob;
 }
 #include "debris.h"
+#include "panel_groups.h"
 static void call(void *u,void *self,const void *const *args,GDExtensionInt n,void *ret,GDExtensionCallError *err) {
     err->error=GDEXTENSION_CALL_ERROR_INVALID_ARGUMENT;
     err->argument=0;
@@ -302,6 +303,7 @@ static void startup(void *u,GDExtensionInitializationLevel level) {
     name(names+22,"mesh_id",0);
     name(names+23,"debris_query",0);
     name(names+24,"surface_finish_bounded",0);
+    name(names+25,"panel_groups",0);
     static GDExtensionClassCreationInfo6 spec={.is_abstract=1,.is_exposed=1,.free_instance_func=unused_free};
     ((API(ClassdbRegisterExtensionClass6))api("classdb_register_extension_class6"))(library,names,names+1,&spec);
     register_debris();
@@ -336,6 +338,10 @@ static void startup(void *u,GDExtensionInitializationLevel level) {
     sfmethod.name=names+24;
     sfmethod.method_userdata=names+24;
     ((API(ClassdbRegisterExtensionClassMethod))api("classdb_register_extension_class_method"))(library,names,&sfmethod);
+    GDExtensionPropertyInfo group_info={INT32A,names+25,names+4,0,&empty,6};
+    GDExtensionClassMethodInfo groups={.name=names+25,.call_func=call_panel_groups,.method_flags=49,
+        .has_return_value=1,.return_value_info=&group_info,.argument_count=2,.arguments_info=slice_args,.arguments_metadata=slice_meta};
+    ((API(ClassdbRegisterExtensionClassMethod))api("classdb_register_extension_class_method"))(library,names,&groups);
     GDExtensionClassMethodInfo scmethod={.name=names+12,.call_func=call_scan_portals,.method_flags=49,
         .has_return_value=1,.return_value_info=&vec3a_info,.argument_count=3,.arguments_info=scan_args,.arguments_metadata=slice_meta};
     ((API(ClassdbRegisterExtensionClassMethod))api("classdb_register_extension_class_method"))(library,names,&scmethod);
@@ -344,7 +350,7 @@ static void shutdown(void *u,GDExtensionInitializationLevel level){
     if(level!=GDEXTENSION_INITIALIZATION_SCENE)return;
     ((API(ClassdbUnregisterExtensionClass))api("classdb_unregister_extension_class"))(library,names);
     GDExtensionPtrDestructor drop=((API(VariantGetPtrDestructor))api("variant_get_ptr_destructor"))(GDEXTENSION_VARIANT_TYPE_STRING_NAME);
-    for(int i=0;i<25;i++)drop(names+i);
+    for(int i=0;i<26;i++)drop(names+i);
     release_dynamic_links();
     water_pool_shutdown();
 }

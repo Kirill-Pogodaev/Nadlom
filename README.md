@@ -1,9 +1,10 @@
 # Надлом
 
-Исходный проект Godot 4.8, версия 0.30.1-port.3.
+Исходный проект Godot 4.8, версия 0.30.1-port.4.
 
-[Скачать подписанный APK для Android](https://github.com/Kirill-Pogodaev/Nadlom/releases/download/v0.30.1-port.3/Nadlom-Port3.apk)
+[Скачать подписанный APK для Android](https://github.com/Kirill-Pogodaev/Nadlom/releases/download/v0.30.1-port.4/Nadlom-Port4.apk)
 
+- [Разрушение корпуса и замеры](Разрушение-корпуса.md)
 - [Сон обломков на корабле и замеры](Сон-на-палубе.md)
 - [Видимость воды и замеры](Видимость-воды.md)
 - [Графика корабля и порта](Графика-корабля.md)

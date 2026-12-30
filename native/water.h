@@ -80,38 +80,44 @@ static int cached_static=-1,cached_nb_static=-1;
 static float cached_r=-1.f;
 static void sn_forget_walls(void);
 static float extent(float a,float b,float c,V h){return absf(a)*h.x+absf(b)*h.y+absf(c)*h.z;}
+/* Identical cell extents and order for the worker and the independent
+ * main-thread scan. Only the worker may invalidate the surface cache. */
+static int build_wall_grid(Solid *boxes,int n_static,float r,int *starts,int *links){
+    int count=0;
+    for(int j=0;j<=48*12*14;j++)starts[j]=0;
+    /* Static rebuilds are infrequent. Count cell memberships, then
+     * fill contiguous spans backwards to preserve projection order. */
+    for(int pass=0;pass<2;pass++){
+        for(int j=0;j<n_static;j++){
+            Solid *b=boxes+j;
+            b->impulse=b->torque=(V){0};
+            float x=extent(b->x.x,b->y.x,b->z.x,b->h)+r;
+            float y=extent(b->x.y,b->y.y,b->z.y,b->h)+r;
+            float z=extent(b->x.z,b->y.z,b->z.z,b->h)+r;
+            int aligned=b->dynamic<=0 && b->x.x==1 && b->y.y==1 && b->z.z==1 &&
+                b->x.y==0 && b->x.z==0 && b->y.x==0 && b->y.z==0 && b->z.x==0 && b->z.y==0;
+            int entry=j | (aligned?BOX_ALIGNED:0);
+            for(int k=index_at(b->p.z+7-z,14);k<=index_at(b->p.z+7+z,14);k++)
+            for(int l=index_at(b->p.y+5-y,12);l<=index_at(b->p.y+5+y,12);l++)
+            for(int m=index_at(b->p.x+24-x,48);m<=index_at(b->p.x+24+x,48);m++){
+                int key=m+48*(l+12*k);
+                if(pass)links[--starts[key]]=entry;
+                else{
+                    if(count>=200000)return 0;
+                    starts[key]++;count++;
+                }
+            }
+        }
+        if(!pass)for(int j=1;j<=48*12*14;j++)starts[j]+=starts[j-1];
+    }
+    return 1;
+}
 static int solid_grid(Solid *boxes,int nb,int n_static,int dirty,float r){
     if(dirty || n_static!=cached_nb_static || r!=cached_r || n_static!=cached_static){
         /* Never reuse a partially rebuilt index if link capacity is hit. */
         cached_nb_static=cached_static=-1;
         sn_forget_walls();
-        int count=0;
-        for(int j=0;j<=48*12*14;j++)coarse[j]=0;
-        /* Static rebuilds are infrequent. Count cell memberships, then
-         * fill contiguous spans backwards to preserve projection order. */
-        for(int pass=0;pass<2;pass++){
-            for(int j=0;j<n_static;j++){
-                Solid *b=boxes+j;
-                b->impulse=b->torque=(V){0};
-                float x=extent(b->x.x,b->y.x,b->z.x,b->h)+r;
-                float y=extent(b->x.y,b->y.y,b->z.y,b->h)+r;
-                float z=extent(b->x.z,b->y.z,b->z.z,b->h)+r;
-                int aligned=b->dynamic<=0 && b->x.x==1 && b->y.y==1 && b->z.z==1 &&
-                    b->x.y==0 && b->x.z==0 && b->y.x==0 && b->y.z==0 && b->z.x==0 && b->z.y==0;
-                int entry=j | (aligned?BOX_ALIGNED:0);
-                for(int k=index_at(b->p.z+7-z,14);k<=index_at(b->p.z+7+z,14);k++)
-                for(int l=index_at(b->p.y+5-y,12);l<=index_at(b->p.y+5+y,12);l++)
-                for(int m=index_at(b->p.x+24-x,48);m<=index_at(b->p.x+24+x,48);m++){
-                    int key=m+48*(l+12*k);
-                    if(pass)link_to[--coarse[key]]=entry;
-                    else{
-                        if(count>=200000)return 0;
-                        coarse[key]++;count++;
-                    }
-                }
-            }
-            if(!pass)for(int j=1;j<=48*12*14;j++)coarse[j]+=coarse[j-1];
-        }
+        if(!build_wall_grid(boxes,n_static,r,coarse,link_to))return 0;
         cached_nb_static=n_static;
         cached_static=n_static;
         cached_r=r;
@@ -588,7 +594,7 @@ static unsigned char sn_lw[SN_GX*SN_GY];
 
 static inline int sn_at(int x,int y,int z){return x+SN_GX*(y+SN_GY*z);}
 /* Static hull only. Invalidate together with the coarse index, including
- * portal scans, changes in radius and failed builds. A field sample belongs
+ * changes in radius and failed builds. A field sample belongs
  * to exactly one Z slice. Dynamic doors and cargo are tested on every call. */
 typedef struct {
     unsigned char deck[SN_GX*SN_GZ],bh[6*SN_GY*SN_GZ],lw[SN_GX*SN_GY],field[SN_N];
@@ -601,9 +607,9 @@ static void sn_forget_walls(void){
     unsigned char *p=(unsigned char*)&sn_walls;
     for(unsigned int i=0;i<sizeof(sn_walls);i++)p[i]=0;
 }
-static inline int in_hull(int key,V pt,const Solid *boxes,float margin){
-    for(int k=coarse[key];k<coarse[key+1];k++){
-        const Solid *b=boxes+(link_to[k]&BOX_ID);
+static inline int in_hull(int key,V pt,const Solid *boxes,float margin,const int *starts,const int *links){
+    for(int k=starts[key];k<starts[key+1];k++){
+        const Solid *b=boxes+(links[k]&BOX_ID);
         V u=sub(pt,b->p);
         if(absf(dot(u,b->x))<b->h.x+margin && absf(dot(u,b->y))<b->h.y+margin && absf(dot(u,b->z))<b->h.z+margin)
             return 1;
@@ -614,7 +620,7 @@ static inline int in_solids(V pt,const Solid *boxes,float margin,unsigned char *
     if(memo && *memo==2)return 1;
     int key=index_at(pt.x+24,48)+48*(index_at(pt.y+5,12)+12*index_at(pt.z+7,14));
     if(!memo || !*memo){
-        int inside=in_hull(key,pt,boxes,margin);
+        int inside=in_hull(key,pt,boxes,margin,coarse,link_to);
         if(memo)*memo=(unsigned char)(1+inside);
         if(inside)return 1;
     }
@@ -626,8 +632,12 @@ static inline int in_solids(V pt,const Solid *boxes,float margin,unsigned char *
     }
     return 0;
 }
+/* Only scan_hull_portals uses this storage. The active solver owns
+ * coarse/link_to, dyn_coarse and the surface memoization independently. */
+static int scan_starts[48*12*14+1],scan_links[200000];
 static int point_in_solid(V pt,const Solid *boxes,float margin){
-    return in_solids(pt,boxes,margin,0);
+    int key=index_at(pt.x+24,48)+48*(index_at(pt.y+5,12)+12*index_at(pt.z+7,14));
+    return in_hull(key,pt,boxes,margin,scan_starts,scan_links);
 }
 static void build_surface_prepare(const float *s,int nb){
     int count=(int)s[0];
@@ -883,7 +893,7 @@ static int scan_hull_portals(float *s,int nb,float x_min,float x_max){
     Solid *boxes=(Solid*)(dp+cap);
     int n_static=(int)s[54];
     if(n_static<=0 || n_static>nb) n_static=nb;
-    if(!solid_grid(boxes,n_static,n_static,1,r))return 0;
+    if(!build_wall_grid(boxes,n_static,r,scan_starts,scan_links))return 0;
     int pcount=0;
     float x0=max(x_min+0.5f,-21.0f);
     float x1=min(x_max-0.5f,20.5f);

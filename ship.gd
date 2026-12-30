@@ -61,6 +61,7 @@ var hull: AnimatableBody3D
 var sea_material:ShaderMaterial
 var interior
 var panels={}
+var index=preload("res://panel_index.gd").new()
 var paint={}
 var water=[]
 var water_volume=[]
@@ -186,6 +187,7 @@ func plate(p,s,c,k=0,skin=false):
 	b.set_meta("color",c)
 	b.set_meta("skin",skin)
 	panels[b]=true
+	index.add(b)
 	return b
 
 func build():
@@ -594,6 +596,7 @@ func strike(point,dir,slot):
 func damage(point,radius,dir,blast=true,slot=-1):
 	# Bow/stern extend to ±22*1.8 = 39.6 m from hull origin; allow up to 44 + radius!
 	if hull.position.distance_to(point)>44.+radius: return
+	var started=Time.get_ticks_usec()
 	var f=g.fracture
 	f.hot_sound=false
 	var any=false
@@ -602,7 +605,9 @@ func damage(point,radius,dir,blast=true,slot=-1):
 		var push_dir=(pos-point).normalized()
 		apply_impulse(point,push_dir*radius*95000.+Vector3.DOWN*radius*42000.)
 	var at=hull.to_local(point)
-	for b in panels.keys():
+	# Query in hull space. The narrow phase below is unchanged.
+	var nearby=index.nearby(self,at,radius/SCALE.x)
+	for b in nearby:
 		var size=b.get_meta("size")
 		var pos=b.transform.affine_inverse()*at
 		var distance=pos.distance_to(pos.clamp(-.5*size,.5*size))
@@ -663,7 +668,9 @@ func damage(point,radius,dir,blast=true,slot=-1):
 		remove_panel(b)
 		f.stats.cut+=1
 	if any:
+		var before_links=Time.get_ticks_usec()
 		release_islands()
+		if g.debris_meter:g.debris_meter.cut(started,before_links)
 		if blast:
 			g.sound(3,point)
 			for i in 6:
@@ -678,6 +685,7 @@ func remove_panel(b):
 	if b.has_meta("size"):
 		var s:Vector3=b.get_meta("size")
 		panel_mass_loss+=minf(8000.,s.x*s.y*s.z*pow(SCALE.x,3.)*650.)
+	index.remove(g.fracture,b)
 	panels.erase(b)
 	g.burning.erase(b)
 	g.fire_age.erase(b)
@@ -710,7 +718,7 @@ func release(b,point,blast=false):
 # Keep the largest (main) hull component; any disconnected piece detaches by physics —
 # small debris drops via release(), large cut-off sections (bow, stern, half-hull,
 # deckhouse) detach as floating/sinking BrokenHullSection RigidBody3Ds!
-func release_islands():
+func reference_components()->Array:
 	var grid={}
 	var boxes={}
 	var alive=[]
@@ -723,7 +731,7 @@ func release_islands():
 		for cell in g.fracture.keys(bounds):
 			if not grid.has(cell): grid[cell]=[]
 			grid[cell].append(b)
-	if alive.is_empty(): return
+	if alive.is_empty(): return []
 	var visited={}
 	var comps=[]
 	for start in alive:
@@ -742,6 +750,10 @@ func release_islands():
 						visited[other]=true
 						stack.append(other)
 		comps.append(comp)
+	return comps
+
+func release_islands():
+	var comps=index.components(self)
 	if comps.size()<=1: return
 	# Largest connected component stays as the main hull (tie-break: keel mass).
 	var main_idx=0
@@ -928,21 +940,23 @@ func portal_is_covered(p:Vector3,inward:Vector3,patches:Array)->bool:
 	return false
 
 func refresh_portals():
-	if not hold or hold.task_id!=-1: return
+	if not hold:return
 	portals_dirty=false
+	# Scan a wall-only packet. Neither the active solve, its IDs nor
+	# the cached collision grid of the previous water step is touched.
+	hold.walls=index.static_walls(self)
 	hold.dirty=true
-	hold.collide_with_ship(self)
-	var n_static=hold.walls.size()/hold.BOX
-	hold.state[8]=n_static
-	hold.state[54]=n_static
-	var start=hold.HEADER+hold.capacity*7
-	hold.state.resize(start+hold.walls.size()+hold.render_floats())
-	for i in hold.walls.size(): hold.state[start+i]=hold.walls[i]
-	var raw:PackedVector3Array=ClassDB.class_call_static(&"SeverWater",&"scan_portals",hold.state,x_min_hull,x_max_hull)
+	hold.walls_prepared=true
+	var packet=PackedFloat32Array()
+	packet.resize(hold.HEADER+7)
+	packet[1]=hold.spacing
+	packet[7]=1.
+	packet[8]=hold.walls.size()/hold.BOX
+	packet[54]=packet[8]
+	packet.append_array(hold.walls)
+	var raw:PackedVector3Array=ClassDB.class_call_static(&"SeverWater",&"scan_portals",packet,x_min_hull,x_max_hull)
 	portals.clear()
-	var patches=[]
-	for panel in panels:
-		if panel.has_meta("flood_patch"): patches.append(panel)
+	var patches=index.patches.keys()
 	var hull_breach=false
 	for i in range(0,raw.size()-1,2):
 		var p:Vector3=raw[i]
@@ -1003,9 +1017,7 @@ func step(dt):
 	status_time-=dt
 	if hold.task_id!=-1 and WorkerThreadPool.is_task_completed(hold.task_id):
 		hold._apply_completed()
-	if portals_dirty:
-		if hold.task_id!=-1:hold._apply_completed()
-		refresh_portals()
+	if portals_dirty:refresh_portals()
 	if not portals.is_empty() or hold.count>0:
 		hold.elapsed+=dt
 		var period=1./g.fluid_hz

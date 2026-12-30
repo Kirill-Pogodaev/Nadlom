@@ -1373,7 +1373,9 @@ func draw_diagnostics():
 	if debris_meter:
 		rect(485,top,728,304,"14242aef")
 		txt(508,top+18,debris_meter.heading,17,GOLD)
-		for j in debris_meter.lines.size():txt(508,top+50+35*j,debris_meter.lines[j],19 if j==debris_meter.lines.size()-2 else 20)
+		var compact=debris_meter.lines.size()>7
+		for j in debris_meter.lines.size():
+			txt(508,top+50+(30 if compact else 35)*j,debris_meter.lines[j],18 if j==7 else (19 if j==5 else 20))
 	if rows:
 		rect(485,390,728,260,"14242aef")
 		txt(508,407,"ВОДА В КОРПУСЕ   •   Сетка — "+ship.hold.render_state,18,GOLD)
