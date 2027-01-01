@@ -23,6 +23,7 @@ var dust_timer=0.
 var quake=0.
 var faces=[]
 var supports=[]
+var last_night:=-1.
 
 func rail(s):
 	return Vector3(clampf(s-34,0,18)*.55,-.245*clampf(s,0,84),-s)
@@ -215,18 +216,20 @@ func step(dt):
 	if p.y< -26 or p.z>40 or absf(p.x)>44:
 		g.player.position=rail(at if broken else 0)+Vector3.UP
 		g.player.velocity=Vector3.ZERO
-	glow.position=g.camera.global_position
+	if glow.position!=g.camera.global_position:glow.position=g.camera.global_position
 	dust_timer-=dt
 	if s>6 and dust_timer<=0.:
 		dust_timer=.22
 		var mote=g.camera.global_position-g.camera.global_basis.z*randf_range(1.3,4.)+Vector3(randf_range(-1.85,1.85),randf_range(-.59,1.34),0)
 		g.puff(mote,"dbba88",.019,Vector3(.34,-.78,.11),1.85)
 	var night=clampf((s-1.)/10.,0.,1.)
-	g.sun.light_energy=1.45*(1.-night)
-	var env=g.get_world_3d().environment
-	env.ambient_light_energy=lerpf(.72,.23,night)
-	env.fog_light_color=Color("abbfc6").lerp(Color("281f1b"),night)
-	env.fog_density=.009+night*.014
+	if night!=last_night:
+		last_night=night
+		g.sun.light_energy=1.45*(1.-night)
+		var env=g.get_world_3d().environment
+		env.ambient_light_energy=lerpf(.72,.23,night)
+		env.fog_light_color=Color("abbfc6").lerp(Color("281f1b"),night)
+		env.fog_density=.009+night*.014
 	stats="Стрелка  /  "+("направо" if lever_right else "налево")
 	goal=null
 	if broken and not ore.is_empty():

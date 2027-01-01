@@ -1,0 +1,3 @@
+cases=1024 accepted=368 split=656 false_accept=0
+arm64 checks passed in QEMU
+arm32 checks passed in QEMU

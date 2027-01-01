@@ -23,7 +23,7 @@ func run():
 		h.put(Vector3(5.15+(i%62)*.218,-1.27+(int(i/62)%16)*.185,-3.45+int(i/992)*.22),Vector3.ZERO)
 	print("VIEW ",modern," ",RenderingServer.get_video_adapter_name()," ",root.size," ",h.count)
 	var out=FileAccess.open(dest+"/cpu.csv",FileAccess.WRITE)
-	out.store_line("i,n,mesh_us,apply_us,sim_us,frame_us,triangles,hold_triangles,sea_triangles,uploads,particle_hash,mesh_hash")
+	out.store_line("i,n,mesh_us,apply_us,sim_us,frame_us,triangles,hold_triangles,sea_before_frustum,uploads,particle_hash,mesh_hash")
 	var rows=[]
 
 	for i in 15:
@@ -38,6 +38,7 @@ func run():
 		var total=0
 		var present=h.surface_node.visible
 		var tri=h.surface_mesh.surface_get_array_index_len(0)/3 if present and h.surface_mesh.get_surface_count() else 0
+		# Potential grid, before Godot rejects individual sea tiles.
 		var sea=73728 if g.harbour.sea_node.visible else 0
 		var uploads=h.surface_uploads-start if modern else 1
 		var m=h.pending_surface[2] if modern and h.pending_surface.size() else h.surface_mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX]

@@ -5,13 +5,14 @@
 #define API(n) GDExtensionInterface##n
 static API(GetProcAddress) api;
 static GDExtensionClassLibraryPtr library;
-static uint64_t names[26], empty;
+static uint64_t names[27], empty;
 static GDExtensionVariantGetInternalPtrFunc get_array, get_vec3_arr, get_int32_arr, get_arr;
 static API(PackedFloat32ArrayOperatorIndex) data_at;
 static API(PackedFloat32ArrayOperatorIndexConst) read_at;
 static GDExtensionPtrDestructor drop_vector_array,drop_index_array,drop_array;
 static API(PackedVector3ArrayOperatorIndex) vec3_at;
 static API(PackedInt32ArrayOperatorIndex) int32_at;
+static API(PackedInt32ArrayOperatorIndexConst) read_int32;
 static API(ArrayOperatorIndex) arr_at;
 static API(VariantGetIndexed) indexed;
 static API(VariantGetType) type;
@@ -304,6 +305,7 @@ static void startup(void *u,GDExtensionInitializationLevel level) {
     name(names+23,"debris_query",0);
     name(names+24,"surface_finish_bounded",0);
     name(names+25,"panel_groups",0);
+    name(names+26,"panel_section",0);
     static GDExtensionClassCreationInfo6 spec={.is_abstract=1,.is_exposed=1,.free_instance_func=unused_free};
     ((API(ClassdbRegisterExtensionClass6))api("classdb_register_extension_class6"))(library,names,names+1,&spec);
     register_debris();
@@ -342,6 +344,10 @@ static void startup(void *u,GDExtensionInitializationLevel level) {
     GDExtensionClassMethodInfo groups={.name=names+25,.call_func=call_panel_groups,.method_flags=49,
         .has_return_value=1,.return_value_info=&group_info,.argument_count=2,.arguments_info=slice_args,.arguments_metadata=slice_meta};
     ((API(ClassdbRegisterExtensionClassMethod))api("classdb_register_extension_class_method"))(library,names,&groups);
+    GDExtensionPropertyInfo section_args[]={info,group_info};
+    GDExtensionClassMethodInfo section={.name=names+26,.call_func=call_panel_section,.method_flags=49,
+        .has_return_value=1,.return_value_info=&slice_args[1],.argument_count=2,.arguments_info=section_args,.arguments_metadata=slice_meta};
+    ((API(ClassdbRegisterExtensionClassMethod))api("classdb_register_extension_class_method"))(library,names,&section);
     GDExtensionClassMethodInfo scmethod={.name=names+12,.call_func=call_scan_portals,.method_flags=49,
         .has_return_value=1,.return_value_info=&vec3a_info,.argument_count=3,.arguments_info=scan_args,.arguments_metadata=slice_meta};
     ((API(ClassdbRegisterExtensionClassMethod))api("classdb_register_extension_class_method"))(library,names,&scmethod);
@@ -350,7 +356,7 @@ static void shutdown(void *u,GDExtensionInitializationLevel level){
     if(level!=GDEXTENSION_INITIALIZATION_SCENE)return;
     ((API(ClassdbUnregisterExtensionClass))api("classdb_unregister_extension_class"))(library,names);
     GDExtensionPtrDestructor drop=((API(VariantGetPtrDestructor))api("variant_get_ptr_destructor"))(GDEXTENSION_VARIANT_TYPE_STRING_NAME);
-    for(int i=0;i<26;i++)drop(names+i);
+    for(int i=0;i<27;i++)drop(names+i);
     release_dynamic_links();
     water_pool_shutdown();
 }
@@ -372,6 +378,7 @@ SEVER_EXPORT GDExtensionBool sever_init(API(GetProcAddress) fn,GDExtensionClassL
     drop_index_array=destructor(INT32A);
     drop_array=destructor(ARRT);
     vec3_at=(API(PackedVector3ArrayOperatorIndex))api("packed_vector3_array_operator_index");
+    read_int32=(API(PackedInt32ArrayOperatorIndexConst))api("packed_int32_array_operator_index_const");
     int32_at=(API(PackedInt32ArrayOperatorIndex))api("packed_int32_array_operator_index");
     arr_at=(API(ArrayOperatorIndex))api("array_operator_index");
     indexed=(API(VariantGetIndexed))api("variant_get_indexed");

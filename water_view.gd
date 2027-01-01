@@ -8,7 +8,7 @@ const CELL=4.0
 const EDGE=0.005
 const SEA_MASK=AABB(Vector3(-9.9,-1.62,-4.93),Vector3(19.8,3.63,9.86))
 var hold
-var sea:MeshInstance3D
+var sea:Node3D
 var pages:Array=[]
 var guard:=AABB()
 var grid:Dictionary={}

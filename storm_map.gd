@@ -16,7 +16,7 @@ var complete=false
 var failed=false
 var goal=DEST_POS
 
-var sea_node:MeshInstance3D=null
+var sea_node:Node3D=null
 var sea_material:ShaderMaterial=null
 var rain:CPUParticles3D=null
 var lightning_timer=5.5
@@ -88,13 +88,6 @@ func setup_storm_atmosphere():
 
 func build_storm_sea():
 	g.ground(Vector3(360,-25,0),Vector3(2000,2,2000),"0f2630")
-	sea_node=MeshInstance3D.new()
-	sea_node.name="StormSea"
-	var plane=PlaneMesh.new()
-	plane.size=Vector2(1800,1800)
-	plane.subdivide_width=191; plane.subdivide_depth=191
-	plane.custom_aabb=AABB(Vector3(-900,-3.5,-900),Vector3(1800,7.0,1800))
-	sea_node.mesh=plane
 	sea_material=ShaderMaterial.new()
 	sea_material.shader=preload("res://sea.gdshader")
 	var noise=FastNoiseLite.new(); noise.frequency=0.068; noise.fractal_octaves=4
@@ -107,9 +100,8 @@ func build_storm_sea():
 	sea_material.set_shader_parameter("ship_mask",1.0)
 	sea_material.set_shader_parameter("wave_amp",1.85)
 	sea_material.set_shader_parameter("storm_mix",0.72)
-	sea_node.material_override=sea_material
+	sea_node=preload("res://sea_tiles.gd").build("StormSea",1800.,3.5,sea_material)
 	sea_node.position=Vector3(360,0,0)
-	sea_node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(sea_node)
 
 func add_sea_stack(pos:Vector3,radius:float,height:float,use_b:bool=false):

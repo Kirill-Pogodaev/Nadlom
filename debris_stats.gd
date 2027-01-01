@@ -23,14 +23,74 @@ var bend_us=0
 var move_us=0
 var flow_us=0
 var draw_calls=-1
+var primitives=-1
 var next_draw=0
 var stopped=false
 var lines=[]
+var slowest=""
 var heading="ОБЛОМКИ И КАДР"
 var cut_times=PackedInt64Array()
 var cut_cost=PackedInt32Array()
 var link_cost=PackedInt32Array()
 var cuts=0
+
+# Short viewport sample on a slow Android ship scene. Four consecutive
+# >38 ms intervals arm it. Never leave timestamp queries on continuously.
+var probe_view:=RID()
+var sampling:=false
+var slow_run:=0
+var probe_tick:=0
+var probe_start:=0
+var next_probe:=0
+var last_probe:=0
+var cpu_samples:=0
+var gpu_samples:=0
+var cpu_sum:=0.
+var gpu_sum:=0.
+
+func stop_probe():
+	if sampling:
+		RenderingServer.viewport_set_measure_render_time(probe_view,false)
+		sampling=false
+
+func _sample_render(now:int,interval:int):
+	if now<next_probe:return
+	if not sampling:
+		slow_run=slow_run+1 if interval>38000 else 0
+		if slow_run<4:return
+		RenderingServer.viewport_set_measure_render_time(probe_view,true)
+		sampling=true
+		slow_run=0
+		probe_start=now
+		probe_tick=0
+		cpu_samples=0
+		gpu_samples=0
+		cpu_sum=0.
+		gpu_sum=0.
+		last_probe=0
+		return
+	probe_tick+=1
+	# Results can lag by multiple frames. Leave the first four to fill the
+	# query ring and sample only alternate frames. No readback of pixels.
+	if probe_tick>=5 and probe_tick%2==1:
+		var cpu=RenderingServer.viewport_get_measured_render_time_cpu(probe_view)
+		var gpu=RenderingServer.viewport_get_measured_render_time_gpu(probe_view)
+		if is_finite(cpu) and cpu>0.:
+			cpu_sum+=cpu
+			cpu_samples+=1
+		if is_finite(gpu) and gpu>0.:
+			gpu_sum+=gpu
+			gpu_samples+=1
+		last_probe=now
+	if probe_tick>=19 or now-probe_start>=2000000:
+		stop_probe()
+		next_probe=now+8000000
+
+func render_summary()->String:
+	if not last_probe or last-last_probe>WINDOW:return ""
+	var cpu="%.1f мс"%(cpu_sum/cpu_samples) if cpu_samples>0 else "н/д"
+	var gpu="%.1f мс"%(gpu_sum/gpu_samples) if gpu_samples>0 else "н/д"
+	return "Рендер при просадке  •  CPU %s  •  GPU %s"%[cpu,gpu]
 
 # Damage events only. Timings end before the next water and Jolt steps.
 func cut(started:int,before_links:int):
@@ -54,8 +114,10 @@ func record(fluid):
 	var now=Time.get_ticks_usec()
 	if now>=next_draw:
 		draw_calls=int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
+		primitives=int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
 		next_draw=now+250000
 	if last>0 and now>last:
+		if probe_view.is_valid():_sample_render(now,now-last)
 		var j=records%CAP
 		time[j]=now
 		frame[j]=now-last
@@ -110,6 +172,7 @@ static func memory()->String:
 
 func freeze(scraps:Array,fluid):
 	if stopped:return
+	stop_probe()
 	stopped=true
 	var n=0
 	var asleep=0
@@ -135,12 +198,14 @@ func freeze(scraps:Array,fluid):
 	var jobs=0
 	var hull=0
 	var saturated=0
+	var peak_frame=-1
 	var ms:Array[int]=[]
 	for l in mini(records,CAP):
 		var j=(records-1-l)%CAP
 		if time[j]<last-WINDOW or (total>0 and total+frame[j]>WINDOW):break
 		total+=frame[j]
 		ms.append(frame[j])
+		if peak_frame<0 or frame[j]>frame[peak_frame]:peak_frame=j
 		step+=physics[j]
 		count+=steps[j]
 		hull+=vessel[j]
@@ -150,6 +215,11 @@ func freeze(scraps:Array,fluid):
 		flow+=exchange[j]
 		force+=hydro[j]
 		jobs+=solves[j]
+	# Save the three timings from the same interval. The vessel runs
+	# within physics, and the rest of the frame also includes waiting.
+	if peak_frame>=0:
+		var k=peak_frame
+		slowest="Пик %.1f мс  •  физика %.1f  •  судно %.1f  •  тиков %d"%[frame[k]*.001,physics[k]*.001,vessel[k]*.001,steps[k]]
 	lines.append("Всего %d    •    Активны %d    •    Спят %d"%[n,n-asleep-fixed,asleep]+("   •   Закреплено %d"%held if held else ("    •    Фикс. %d"%fixed if fixed else "")))
 	lines.append("В воде %d    •    Лёгкий режим %d    •    С контактом %d"%[water[1],water[2],touching])
 	if ms.size()>0 and total>0:
@@ -166,7 +236,7 @@ func freeze(scraps:Array,fluid):
 		var status="Почти стоят %d  •  Предел тиков %d%%"%[still,roundi(100.*saturated/maxi(1,ms.size()))]
 		if fluid:status+="  •  Судно %.2f мс/тик"%(hull/(1000.*count))
 		lines.append(status)
-	lines.append(("Вызовов отрисовки %d"%draw_calls if draw_calls>=0 else "Отрисовка —")+"    •    "+memory())
+	lines.append(("Вызовов %d   •   Примитивов %.1f тыс."%[draw_calls,primitives*.001] if draw_calls>=0 else "Отрисовка —")+"    •    "+memory())
 	var ncuts=0
 	var cost=0
 	var peak=0

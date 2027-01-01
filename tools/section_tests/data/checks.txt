@@ -1,0 +1,45 @@
+hull
+EDIT checks 32 local, 3 global. Average candidates 39 live 1279
+SPLIT 27 removed, 3 groups, 735 retained
+CHECKS 91 errors=0 orphans=0.0
+exterior
+OCCLUSION max 84 from pier 55 after cut 18 blockers 44 -> 43 rays 200376
+CAR restored 132 shapes 91
+DONE 256790 checks, 0 failed
+obstacles
+COLLISION map 3 cases 2000 obstacles 101 contacts 1420 mismatches 0
+COLLISION map 6 cases 2000 obstacles 54 contacts 1737 mismatches 0
+DONE 1 orphan 0.0
+verify
+RESULT checks=1052 failures=0 orphans=0.0
+vessel
+INTACT panels=1169 layout=1716873948 doors=12 water=0
+MOTION displacement=0.02354542165995 door_z=1.44000005722046
+SNAP children=258 max offset=0.00000426496126
+SECTION cut=175 remaining=993 children=433
+SPLIT trim-first panels=170 size=(2.416089, 1.82, 0.22) cuts=1 nearby visible=17
+FAILURES {  }
+REGRESSION checks=100595 failures=0 nodes=1 orphan=0.0
+start10
+SPAWN tick 12 25 -> 30 elapsed 5130
+IDLE 25 -> 30 HUD 31 obstacles 115
+ROUTE 1396127268
+DONE 1 orphan 0.0
+start11
+IDLE 30 -> 30 HUD 5 obstacles 115
+PAUSE Пик 79.9 мс  •  физика 71.8  •  судно 1.7  •  тиков 1 / Вызовов 0   •   Примитивов 0.0 тыс.    •    RSS 211.2 МиБ
+PANEL 8 rows, right 1128.0
+ROUTE 1396127268
+DONE 1 orphan 0.0
+baked_check
+TILES mine count 22 triangles 85980 max normal error 0.00012508945656 failures 0
+TILES field count 43 triangles 114588 max normal error 0.00012547080405 failures 0
+probe_render
+SOFTWARE Рендер при просадке  •  CPU 5.4 мс  •  GPU 641.8 мс samples 8 / 8
+LABELS true top 182.0 bounds 1128.0 468.0 row Рендер при просадке  •  CPU 23.0 мс  •  GPU н/д
+RESULT 0 failures
+boarding
+After 120 frames (4.5, 3.147195, -0.070005) (replay of player_steps)
+Gangway (4.5, 3.600877, -5.073064) boarded=true low ledge passed and tall wall blocked=true at (14.0, 2.000877, 11.3116)
+floater_fixture
+FLOAT TEST true

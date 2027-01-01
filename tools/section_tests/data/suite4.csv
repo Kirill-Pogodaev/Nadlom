@@ -1,0 +1,15 @@
+test,exit,seconds,script_errors,engine_errors,warnings
+fluid_lab_test,0,1.66,0,0,0
+fluid_ship_test,0,1.68,0,0,0
+hold_floaters,1,0.26,80,0,0
+hold_lab,0,0.55,0,0,0
+ladder_movement,0,1.69,0,1,1
+player_steps,1,3.2,0,0,0
+ridge_mobile,0,6.09,0,0,1
+ridge_test,0,14.05,0,0,0
+ship_breach_test,124,30.01,1,0,0
+ship_damage_flood_test,0,4.06,0,0,0
+ship_flood_test,1,4.1,0,0,0
+ship_layout,1,2.75,0,0,0
+ship_progressive,1,147.54,0,0,0
+water_limits,0,3.95,0,0,0

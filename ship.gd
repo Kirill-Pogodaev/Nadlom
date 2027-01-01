@@ -82,6 +82,7 @@ var heave_velocity=0.
 var roll_velocity=0.
 var trim_velocity=0.
 var status_time=0.
+var last_status:Array=[]
 
 func _init(game):
 	g=game
@@ -92,8 +93,7 @@ func _init(game):
 	g.world.add_child(hull)
 	pos=Vector3(0.,0.,-12.6)
 	orient=Basis.IDENTITY
-	hull.position=pos
-	hull.basis=orient.scaled(SCALE)
+	hull.transform=Transform3D(orient.scaled(SCALE),pos)
 	var s3=pow(SCALE.x,3.)
 	var layer_h=(BAY_TOP-BAY_BOTTOM)/3.
 	for i in BAYS:
@@ -215,6 +215,8 @@ func build():
 	draws.build(panels,interior.doors,hold,g.harbour.sea_node if g.harbour else null)
 	update_sea()
 	refresh_portals()
+	# Seed the connectivity proof once on load. Do not detach anything yet.
+	index.components(self)
 
 func wave_height(wx:float,wz:float)->float:
 	var t=wave_time
@@ -1149,8 +1151,7 @@ func step(dt):
 				var scrape_v=Vector2(v_pt.x,v_pt.z).length()
 				if (impact_v>.85 or scrape_v>1.2) and crash_cooldown<=0.:
 					crash_cooldown=.55
-					hull.position=pos
-					hull.basis=orient.scaled(SCALE)
+					hull.transform=Transform3D(orient.scaled(SCALE),pos)
 					damage(wp,clampf(maxf(impact_v*.95,scrape_v*.65),1.6,4.8),Vector3.DOWN,true)
 			# Only collide with the actual sea-facing front edge of the pier (5.85..8.5),
 			# NOT an infinite phantom wall extending behind the warehouse (z=8.5..+inf)!
@@ -1163,8 +1164,7 @@ func step(dt):
 				torque+=(wp-cog_w).cross(f_quay)
 				if v_pt.z>1.1 and crash_cooldown<=0.:
 					crash_cooldown=.45
-					hull.position=pos
-					hull.basis=orient.scaled(SCALE)
+					hull.transform=Transform3D(orient.scaled(SCALE),pos)
 					damage(wp,clampf(v_pt.z*.85,1.6,4.4),Vector3.BACK,true)
 		# Integrate forces with strong hydrodynamic damping so a heavy flooded hull sinks slowly & realistically.
 		lin_vel+=(force/maxf(1.,total_mass))*hdt
@@ -1199,14 +1199,13 @@ func step(dt):
 		# Hard solid-body resolution against all breakwaters, quays, islands, rocks and buoys.
 		resolve_obstacles(s,cog_w,total_mass,inertia)
 	# Keep hull transform and legacy readouts synced.
-	hull.position=pos
-	hull.basis=orient.scaled(SCALE)
+	hull.transform=Transform3D(orient.scaled(SCALE),pos)
 	# Spin twin brass propellers with throttle & steer stern rudder blade!
 	for pi in propeller_nodes.size():
-		if is_instance_valid(propeller_nodes[pi]):
+		if throttle_cur!=0. and is_instance_valid(propeller_nodes[pi]):
 			var sgn=1.0 if pi==0 else -1.0
 			propeller_nodes[pi].rotate_x(throttle_cur*dt*14.0*sgn)
-	if is_instance_valid(rudder_node):
+	if is_instance_valid(rudder_node) and (rudder_cur!=0. or rudder_node.rotation.y!=0.):
 		rudder_node.rotation.y=lerpf(rudder_node.rotation.y,-rudder_cur*deg_to_rad(32.0),minf(1.0,dt*8.0))
 	# Real longitudinal bending-stress check along the entire hull (no scripted break seams!).
 	evaluate_hull_bending(dt,s)
@@ -1233,10 +1232,32 @@ func step(dt):
 	settled=min_corner_y<=SEABED_Y+.35 and lin_vel.length()<.35 and ang_vel.length()<.15
 	if status_time<=0.:
 		status_time=.16
-		g.hud.queue_redraw()
+		if g.demo or g.level!=3 or flooded>.001 or sinking:
+			last_status.clear()
+			g.hud.queue_redraw()
+		else:
+			# Input and action prompts already invalidate their own controls.
+			# A dry ship has no live water bars on the port HUD.
+			var status=[int(Engine.get_frames_per_second()),g.swimming,g.flying,g.driving_ship,pump_on,g.time_mode,g.manual_time_scale,g.slot]
+			if last_status!=status:
+				last_status=status
+				g.hud.queue_redraw()
 
 func resolve_obstacles(s:float,cog_w:Vector3,total_mass:float,inertia:Vector3):
 	var inv_orient=orient.transposed()
+	# Enclose BOTH old narrow phases: forward-transformed perimeter probes
+	# and inverse-projected box corners. At extreme heel the projected
+	# footprint may be singular, so retain the original broad phase.
+	var x_limit=42.
+	var z_limit=42.
+	var det=absf(orient.x.x*orient.z.z-orient.x.z*orient.z.x)
+	if det>.1:
+		var px=21.*absf(orient.x.x)+absf(orient.y.x)+5.*absf(orient.z.x)
+		var pz=21.*absf(orient.x.z)+absf(orient.y.z)+5.*absf(orient.z.z)
+		var cx=(21.*absf(orient.z.z)+5.*absf(orient.x.z))/det
+		var cz=(21.*absf(orient.z.x)+5.*absf(orient.x.x))/det
+		x_limit=minf(x_limit,s*maxf(px,cx)+.1)
+		z_limit=minf(z_limit,s*maxf(pz,cz)+.1)
 	for obs in obstacles:
 		var kind=obs[0]
 		var oc:Vector3=obs[1]
@@ -1286,18 +1307,16 @@ func resolve_obstacles(s:float,cog_w:Vector3,total_mass:float,inertia:Vector3):
 				if crash_cooldown<=0.:
 					if vn>1.2:
 						crash_cooldown=.32
-						hull.position=pos
-						hull.basis=orient.scaled(SCALE)
+						hull.transform=Transform3D(orient.scaled(SCALE),pos)
 						damage(sp+nrm*pen,clampf(vn*1.05,2.2,5.2),-nrm,true)
 					elif vt>1.4:
 						crash_cooldown=.22
-						hull.position=pos
-						hull.basis=orient.scaled(SCALE)
+						hull.transform=Transform3D(orient.scaled(SCALE),pos)
 						damage(sp+nrm*pen,clampf(vt*.55,1.8,3.6),-nrm,true)
 		elif kind=="box":
 			var he:Vector3=obs[2]
 			var top_y:float=obs[3]
-			if absf(pos.x-oc.x)>he.x+42. or absf(pos.z-oc.z)>he.z+42.: continue
+			if absf(pos.x-oc.x)>he.x+x_limit or absf(pos.z-oc.z)>he.z+z_limit: continue
 			if pos.y-3.2>top_y+1.: continue
 			# Check ship perimeter probes against the box.
 			var hit=false
@@ -1366,13 +1385,11 @@ func resolve_obstacles(s:float,cog_w:Vector3,total_mass:float,inertia:Vector3):
 				if crash_cooldown<=0.:
 					if vn>1.2:
 						crash_cooldown=.32
-						hull.position=pos
-						hull.basis=orient.scaled(SCALE)
+						hull.transform=Transform3D(orient.scaled(SCALE),pos)
 						damage(best_sp+best_nrm*best_pen,clampf(vn*1.05,2.2,5.2),-best_nrm,true)
 					elif vt>1.4:
 						crash_cooldown=.22
-						hull.position=pos
-						hull.basis=orient.scaled(SCALE)
+						hull.transform=Transform3D(orient.scaled(SCALE),pos)
 						damage(best_sp+best_nrm*best_pen,clampf(vt*.55,1.8,3.6),-best_nrm,true)
 
 # Real longitudinal hull-girder bending: integrates actual vertical loads

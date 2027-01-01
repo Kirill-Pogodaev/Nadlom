@@ -15,6 +15,10 @@ var bend_cooldowns={}
 var g
 var bounds={}
 var fixtures={}
+var sections=preload("res://support_sections.gd").new()
+var dependents={}
+var prop_order={}
+var prop_checks={}
 var pier={}
 var deck={}
 var rails={}
@@ -161,8 +165,36 @@ func build():
 		if ladder: rails[item[0]]=links
 		elif links: item.reparent(links[0])
 
+	sections.build(g,self)
+	for obj in fixtures:
+		prop_order[obj]=prop_order.size()
+		for host in fixtures[obj]:_watch(host,obj)
+
+func _watch(host,obj):
+	if not dependents.has(host):dependents[host]={}
+	dependents[host][obj]=true
+
+func _unwatch(b):
+	# A split can replace a host before it is unlinked. Notify only props
+	# previously supported here. The exact support predicate is unchanged.
+	if dependents.has(b):
+		for child in dependents[b]:
+			if fixtures.has(child):
+				fixtures[child].erase(b)
+				prop_checks[child]=true
+		dependents.erase(b)
+	if fixtures.has(b):
+		for host in fixtures[b]:
+			if dependents.has(host):
+				dependents[host].erase(b)
+				if dependents[host].is_empty():dependents.erase(host)
+	prop_order.erase(b)
+	prop_checks.erase(b)
+
 func unlink(b):
+	_unwatch(b)
 	if g.parts.has(b):
+		sections.forget(b,g.parts)
 		for other in g.parts[b]: g.parts[other].erase(b)
 		g.parts.erase(b)
 	bounds.erase(b)
@@ -187,7 +219,7 @@ func flood(stack,safe):
 		if not can_carry(b): continue
 		for n in g.parts[b]:
 			if not safe.has(n):
-				safe[n]=true
+				safe[n]=b
 				stack.append(n)
 
 func components(pending):
@@ -265,17 +297,32 @@ func bridge(safe):
 		body.mass=26000.
 		body.continuous_cd=true
 
+func grounded(b)->bool:
+	return bounds[b].position.y<.07 and not deck.has(b) and not b.has_meta("ladder")
+
 func collapse():
-	var safe={}
+	# Custom level scripts can add parts outside the normal split path.
+	if sections.section.size()!=g.parts.size():sections.build(g,self)
+	var scope=sections.affected(g,self)
+	var safe=sections.paths
 	var stack=[]
-	for b in g.parts:
-		if bounds[b].position.y<.07 and not deck.has(b) and not b.has_meta("ladder"):
+	for b in scope:
+		if grounded(b):
 			stack.append(b)
 			safe[b]=true
+		else:
+			# A validated neighbor leads to ground without the removed
+			# supports. Glass and ladders cannot transmit that path.
+			for n in g.parts[b]:
+				if safe.has(n) and can_carry(n):
+					safe[b]=n
+					stack.append(b)
+					break
 	flood(stack,safe)
-	bridge(safe)
+	if sections.changed.has(sections.bridge):bridge(safe)
 	# Ladders are supported by buildings, never the reverse.
 	for l in g.ladders.duplicate():
+		if not sections.changed.has(sections.ladders.get(l[0],-1)):continue
 		var hosts=rails.get(l[0],[])
 		var held=false
 		for host in hosts:
@@ -290,10 +337,11 @@ func collapse():
 			for b in l[2]:
 				if g.parts.has(b): safe[b]=true
 	var pending={}
-	for b in g.parts:
-		if not safe.has(b): pending[b]=true
+	for b in scope:
+		if g.parts.has(b) and not safe.has(b):pending[b]=scope[b]
+	sections.changed.clear()
 	var groups=[]
-	for island in components(pending):
+	for island in components(sections.ordered(pending)):
 		if island.size()<128:
 			groups.append(island)
 			continue
@@ -310,11 +358,25 @@ func collapse():
 		if group[0].has_meta("ladder"): angle=Vector3(.96,.0,.14)
 		var body=drop_group(group,Vector3.DOWN*.34,angle,"section")
 		if group.size()>10: g.sound(3,body.position)
-	# Supported props may depend on other props, for instance plates on a shelf.
+	sections.changed.clear()
+	# Visit only the dependency closure, in the same pass and insertion
+	# order as the global fixture loop (including plates on shelves).
+	var check=prop_checks.keys()
+	var cursor=0
+	while cursor<check.size():
+		var parent=check[cursor]
+		cursor+=1
+		if not dependents.has(parent):continue
+		for child in dependents[parent]:
+			if not prop_checks.has(child):
+				prop_checks[child]=true
+				check.append(child)
+	check.sort_custom(func(a,b):return prop_order[a]<prop_order[b])
 	var changed=true
 	while changed:
 		changed=false
-		for b in fixtures.keys():
+		for b in check:
+			if not fixtures.has(b):continue
 			var supported=false
 			for host in fixtures[b]:
 				if bounds.has(host):
@@ -323,6 +385,7 @@ func collapse():
 			if not supported:
 				drop_group([b],Vector3.DOWN*.55,spin(1.3),"fixture")
 				changed=true
+	prop_checks.clear()
 	g.dirty=false
 
 func spin(scale_value):
@@ -586,6 +649,7 @@ func fragment(pos,size,mat,kind,profile=-1):
 	return r
 
 func refresh_links(b,new_blocks):
+	sections.replace(b,new_blocks)
 	var old=g.parts.get(b,[])
 	for a in new_blocks:
 		for other in old:
@@ -594,14 +658,16 @@ func refresh_links(b,new_blocks):
 			if a==other: break
 			join(a,other)
 	# Only a fragment touching the previous mounting point can keep a prop up.
-	for obj in fixtures:
+	for obj in dependents.get(b,{}):
 		var list=fixtures[obj]
 		if not list.has(b): continue
 		list.erase(b)
 		var box=bounds[obj]
 		var before=box_distance(box,bounds[b])
 		for a in new_blocks:
-			if box_distance(box,bounds[a])<before+.055: list.append(a)
+			if box_distance(box,bounds[a])<before+.055:
+				list.append(a)
+				_watch(a,obj)
 	for point in rails:
 		var list=rails[point]
 		if list.has(b):
@@ -814,6 +880,11 @@ func vehicle_blast(car,at,r):
 
 func damage_vehicle(car,at,dir,slot,blast=false,reach=0.):
 	if not is_instance_valid(car) or car.get_meta("destroyed",false): return
+	if car.has_meta(&"rigid_draw"):
+		var draws=car.get_meta(&"rigid_draw")
+		draws.restore(car)
+		car.remove_meta(&"rigid_draw")
+		draws.free()
 	var momentum=car.velocity.limit_length(9.)
 	var radius_m=.34 if slot==3 else (.105 if slot==0 else .078)
 	if reach>0.: radius_m=reach

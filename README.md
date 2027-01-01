@@ -1,9 +1,17 @@
 # Надлом
 
-Исходный проект Godot 4.8, версия 0.30.1-port.4.
+Исходный проект Godot 4.8, версия 0.30.1-port.5.
 
-[Скачать подписанный APK для Android](https://github.com/Kirill-Pogodaev/Nadlom/releases/download/v0.30.1-port.4/Nadlom-Port4.apk)
+[Скачать подписанный APK для Android](https://github.com/Kirill-Pogodaev/Nadlom/releases/download/v0.30.1-port.5/Nadlom-Port5.apk)
 
+[Исходники этой сборки одним архивом](https://github.com/Kirill-Pogodaev/Nadlom/archive/refs/tags/v0.30.1-port.5.zip)
+
+Код Android 73, ARM64 и ARMv7. Совместима по подписи с предыдущими тестовыми сборками «Порт».
+
+## Производительность
+
+- [Секции корпуса и зданий, простой, результаты по десяти картам](Секции-и-простой.md)
+- [Данные и сценарии сравнения](tools/section_tests/)
 - [Разрушение корпуса и замеры](Разрушение-корпуса.md)
 - [Сон обломков на корабле и замеры](Сон-на-палубе.md)
 - [Видимость воды и замеры](Видимость-воды.md)

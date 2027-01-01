@@ -28,7 +28,7 @@ var static_obstacles = []
 var loaded_chunks = {}
 var obstacles = []
 var active_ship = null
-var sea_node: MeshInstance3D
+var sea_node: Node3D
 var bed_node: StaticBody3D
 var last_chunk = Vector2i(999999, 999999)
 var rng = RandomNumberGenerator.new()
@@ -44,20 +44,12 @@ func build():
 	stores()
 	breakwater()
 	bake()
-	rebuild_obstacles()
-	stream(Vector3(0.,0.,-9.6))
+	# The berth is exactly on x=0. Millimetres of normal wave motion can
+	# otherwise create the next five chunks in one live physics tick.
+	stream(Vector3(0.,0.,-9.6),true)
 
 func sea():
 	bed_node=g.ground(Vector3(0,-25,0),Vector3(768,2,768),"16333d")
-	var water=MeshInstance3D.new()
-	water.name="Sea"
-	sea_node=water
-	var plane=PlaneMesh.new()
-	plane.size=Vector2(768,768)
-	plane.subdivide_depth=191
-	plane.subdivide_width=191
-	plane.custom_aabb=AABB(Vector3(-384,-.12,-384),Vector3(768,.24,768))
-	water.mesh=plane
 	var mat=ShaderMaterial.new()
 	mat.shader=preload("res://sea.gdshader")
 	var noise=FastNoiseLite.new()
@@ -71,9 +63,8 @@ func sea():
 	mat.set_shader_parameter("swell",ImageTexture.create_from_image(waves))
 	mat.set_shader_parameter("detail",ImageTexture.create_from_image(detail))
 	sea_material=mat
-	water.material_override=mat
-	water.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	g.world.add_child(water)
+	sea_node=preload("res://sea_tiles.gd").build("Sea",768.,.45,mat)
+	g.world.add_child(sea_node)
 
 # Batch the permanent harbour scenery separately from the destructible cargo.
 func add(p,s,c,basis=Basis.IDENTITY,round_shape=false):
@@ -93,24 +84,44 @@ func beam(p,q,d,c):
 	add((p+q)*.5,Vector3(d,p.distance_to(q),d),c,b)
 
 func bake():
+	_bake_batches(fixed,g.world,true)
+
+# Static batches share opaque paint only inside their old spatial cell.
+# Keep lights, shadow policy and distant streamed chunks separate.
+func _bake_batches(store:Dictionary,parent:Node3D,quay:bool):
 	var cube=BoxMesh.new()
 	var tube=CylinderMesh.new()
 	tube.height=1.
 	tube.radial_segments=12
 	tube.rings=0
-	for key in fixed:
-		var pieces=fixed[key]
+	var groups={}
+	for old in store:
+		var color=old[-2]
+		var mat=g.material(color,5 if color==LAMP else 0)
+		var paint=mat.get_meta(&"instance_tint",mat)
+		var key=[old[0] if quay else Vector2i.ZERO,paint,old[-1],paint!=mat]
+		if not groups.has(key):groups[key]=[[],[]]
+		var group=groups[key]
+		group[0].append_array(store[old])
+		if key[3]:
+			var tint=mat.albedo_color.srgb_to_linear()
+			for i in store[old].size():group[1].append(tint)
+	for key in groups:
+		var group=groups[key]
 		var batch=MultiMeshInstance3D.new()
 		var m=MultiMesh.new()
 		m.mesh=tube if key[2] else cube
 		m.transform_format=MultiMesh.TRANSFORM_3D
-		m.instance_count=pieces.size()
-		for i in pieces.size():
-			m.set_instance_transform(i,pieces[i])
+		m.use_colors=key[3]
+		m.instance_count=group[0].size()
+		for i in m.instance_count:
+			m.set_instance_transform(i,group[0][i])
+			if key[3]:m.set_instance_color(i,group[1][i])
 		batch.multimesh=m
-		batch.material_override=g.material(key[1],5 if key[1]==LAMP else 0)
-		g.world.add_child(batch)
-	fixed.clear()
+		batch.material_override=key[1]
+		if not quay:batch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(batch)
+	store.clear()
 
 # Rail geometry shares the permanent quay batches. Keep each original
 # collision box on the inclined gangway. This static ground has no damage
@@ -367,13 +378,13 @@ func rebuild_obstacles():
 	if active_ship:
 		active_ship.obstacles=obstacles
 
-func stream(center:Vector3):
+func stream(center:Vector3,at_berth:=false):
 	var sx=roundf(center.x/16.)*16.
 	var sz=roundf(center.z/16.)*16.
-	if sea_node:
-		sea_node.position=Vector3(sx,0.,sz)
-	if bed_node:
-		bed_node.position=Vector3(sx,-25.,sz)
+	var at=Vector3(sx,0.,sz)
+	if sea_node and sea_node.position!=at:sea_node.position=at
+	at.y=-25.
+	if bed_node and bed_node.position!=at:bed_node.position=at
 	var ck=Vector2i(floori(center.x/CHUNK_SIZE),floori(center.z/CHUNK_SIZE))
 	if ck==last_chunk: return
 	last_chunk=ck
@@ -383,14 +394,20 @@ func stream(center:Vector3):
 			loaded_chunks[k].node.queue_free()
 			loaded_chunks.erase(k)
 			changed=true
+	if _populate(ck):changed=true
+	# Preserve the old insertion order of every collider and visual.
+	if at_berth and _populate(ck+Vector2i.LEFT):changed=true
+	if changed:rebuild_obstacles()
+
+func _populate(ck:Vector2i)->bool:
+	var changed=false
 	for dx in range(-LOAD_R,LOAD_R+1):
 		for dz in range(-LOAD_R,LOAD_R+1):
 			var key=Vector2i(ck.x+dx,ck.y+dz)
 			if loaded_chunks.has(key): continue
 			loaded_chunks[key]=build_chunk(key)
 			changed=true
-	if changed:
-		rebuild_obstacles()
+	return changed
 
 func chunk_add(store:Dictionary,p:Vector3,s:Vector3,c:String,basis:Basis=Basis.IDENTITY,round_shape:bool=false):
 	var key=[c,round_shape]
@@ -410,25 +427,7 @@ func chunk_beam(store:Dictionary,p:Vector3,q:Vector3,d:float,c:String):
 	chunk_add(store,(p+q)*.5,Vector3(d,p.distance_to(q),d),c,b,false)
 
 func chunk_bake(store:Dictionary,parent:Node3D):
-	var cube=BoxMesh.new()
-	var tube=CylinderMesh.new()
-	tube.height=1.
-	tube.radial_segments=12
-	tube.rings=0
-	for key in store:
-		var pieces=store[key]
-		var batch=MultiMeshInstance3D.new()
-		var m=MultiMesh.new()
-		m.mesh=tube if key[1] else cube
-		m.transform_format=MultiMesh.TRANSFORM_3D
-		m.instance_count=pieces.size()
-		for i in pieces.size():
-			m.set_instance_transform(i,pieces[i])
-		batch.multimesh=m
-		batch.material_override=g.material(key[0],5 if key[0]==LAMP else 0)
-		batch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		parent.add_child(batch)
-	store.clear()
+	_bake_batches(store,parent,false)
 
 func build_chunk(key:Vector2i)->Dictionary:
 	var node=Node3D.new()

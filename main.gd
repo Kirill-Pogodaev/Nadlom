@@ -33,6 +33,7 @@ var world
 var ui
 var player
 var player_model:Node3D=null
+var player_in_view:=false
 var camera
 var hand
 var hud
@@ -78,6 +79,7 @@ var heat={}
 var fire_age={}
 var shots=[]
 var trees={}
+var forest_cell:=Vector3i(0,0,-1)
 var mats={}
 var shapes={}
 var meshes={}
@@ -242,6 +244,17 @@ func material(c,k):
 			m.emission_enabled=true
 			m.emission=Color(c)
 			m.emission_energy_multiplier=2.6
+		elif m.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED:
+			# Only plain, opaque colours constructed here are interchangeable.
+			# Per-instance colours are linear on the Mobile renderer.
+			var palette=["instance_tint",m.metallic,m.roughness]
+			if not mats.has(palette):
+				var common=m.duplicate()
+				common.albedo_color=Color.WHITE
+				common.vertex_color_use_as_albedo=true
+				common.vertex_color_is_srgb=false
+				mats[palette]=common
+			m.set_meta(&"instance_tint",mats[palette])
 	mats[key]=m
 	return m
 
@@ -326,6 +339,9 @@ func mesh(parent,p,s,c,k=0,form=0):
 		if form:
 			m=CylinderMesh.new()
 			m.radial_segments=10 if form==2 else 24
+			# Straight walls use the same end circles, UVs and radial normals.
+			# Keep all axial segments on cones and heavily displaced surfaces.
+			if form==1:m.rings=0
 			m.top_radius=0. if form==2 else s.x*.5
 			m.bottom_radius=s.x*.5
 			m.height=s.y
@@ -561,9 +577,12 @@ func forest():
 	art.cottage()
 
 func stream():
-	road_surface.position.z=player.position.z
+	if road_surface.position.z!=player.position.z:road_surface.position.z=player.position.z
 	var center=Vector2i(round(player.position.x/7.),round(player.position.z/7.))
 	var r=6+quality*2
+	var key=Vector3i(center.x,center.y,r)
+	if key==forest_cell:return
+	forest_cell=key
 	for id in trees.keys():
 		if max(abs(id.x-center.x),abs(id.y-center.y))>r+1:
 			var b=trees[id]
@@ -614,6 +633,7 @@ func car(p,c,drive):
 		if panel is MeshInstance3D:
 			fracture.panel_shape(b,panel)
 			fracture.anchor_texture(panel,panel.global_transform)
+	preload("res://ship_draw.gd").new().build_car(b)
 	cars.append([b,drive])
 
 func bollard(p):
@@ -1373,9 +1393,17 @@ func draw_diagnostics():
 	if debris_meter:
 		rect(485,top,728,304,"14242aef")
 		txt(508,top+18,debris_meter.heading,17,GOLD)
-		var compact=debris_meter.lines.size()>7
-		for j in debris_meter.lines.size():
-			txt(508,top+50+(30 if compact else 35)*j,debris_meter.lines[j],18 if j==7 else (19 if j==5 else 20))
+		var readings=debris_meter.lines.duplicate()
+		if ship and scraps.is_empty() and readings.size()>1:
+			if not debris_meter.slowest.is_empty():readings[0]=debris_meter.slowest
+			readings[1]="Панелей %d  •  Обломков 0  •  Проверок %d местных, %d общих"%[ship.panels.size(),ship.index.local_checks,ship.index.full_checks]
+		elif not ship and fracture and fracture.sections.checked_sections>0:
+			readings.append("Последняя проверка  •  секций %d  •  деталей %d"%[fracture.sections.checked_sections,fracture.sections.checked_parts])
+		var render_row=debris_meter.render_summary()
+		if not render_row.is_empty() and readings.size()<8:readings.append(render_row)
+		var compact=readings.size()>7
+		for j in readings.size():
+			txt(508,top+50+(30 if compact else 35)*j,readings[j],18 if j==7 else (19 if j==5 else 20))
 	if rows:
 		rect(485,390,728,260,"14242aef")
 		txt(508,407,"ВОДА В КОРПУСЕ   •   Сетка — "+ship.hold.render_state,18,GOLD)
@@ -1483,8 +1511,14 @@ func change_fluid_hz(direction):
 	fluid_hz=choices[clampi(index+direction,0,choices.size()-1)]
 	save_fluid_settings()
 
+func reset_frame_meter():
+	if debris_meter:debris_meter.stop_probe()
+	debris_meter=preload("res://debris_stats.gd").new()
+	if ship and OS.get_name()=="Android" and RenderingServer.get_rendering_device():
+		debris_meter.probe_view=get_viewport().get_viewport_rid()
+
 func resume():
-	if not sim_paused:debris_meter=preload("res://debris_stats.gd").new()
+	if not sim_paused:reset_frame_meter()
 	if ship and ship.hold and not sim_paused:
 		ship.hold.meter=preload("res://water_stats.gd").new(fluid_hz)
 	page_id=-3
@@ -1502,6 +1536,7 @@ var fail_shown=false
 
 func show_fail_screen(reason:String):
 	if fail_shown: return
+	if debris_meter:debris_meter.stop_probe()
 	fail_shown=true
 	active=false
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
@@ -1516,6 +1551,7 @@ func show_fail_screen(reason:String):
 	btn(645,365,280,"В меню",leave)
 
 func release_world():
+	if debris_meter:debris_meter.stop_probe()
 	debris_meter=null
 	active=false
 	fail_shown=false
@@ -1546,6 +1582,7 @@ func release_world():
 
 func prepare_world(i):
 	release_world()
+	forest_cell=Vector3i(0,0,-1)
 	world=Node3D.new()
 	add_child(world)
 	level=i
@@ -1618,6 +1655,7 @@ func prepare_world(i):
 	camera.current=true
 
 func build_player_model():
+	player_in_view=false
 	# Simple stylized worker character model (casts real shadow in 1st-person; visible in 3rd-person/driving!)
 	player_model=Node3D.new()
 	player_model.name="PlayerModel"
@@ -1652,7 +1690,8 @@ func build_player_model():
 		player_model.add_child(mi)
 
 func set_player_model_visible(third_person:bool):
-	if not player_model: return
+	if not player_model or third_person==player_in_view:return
+	player_in_view=third_person
 	var mode=GeometryInstance3D.SHADOW_CASTING_SETTING_ON if third_person else GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	for ch in player_model.get_children():
 		if ch is MeshInstance3D:
@@ -1958,7 +1997,7 @@ func toggle_sim_pause():
 	sim_paused=not sim_paused
 	if sim_paused:
 		if debris_meter:debris_meter.freeze(scraps,fluid)
-	else:debris_meter=preload("res://debris_stats.gd").new()
+	else:reset_frame_meter()
 	if fluid and fluid.solver:fluid.solver.set_physics_process(not sim_paused)
 	if ship and ship.hold:
 		# Properly wait & finalize any running worker thread BEFORE freezing!

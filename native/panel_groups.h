@@ -111,3 +111,83 @@ static void call_panel_groups(void *u,void *self,const void *const *args,GDExten
     destroy(ret);copy(ret,v);destroy(v);
     err->error=GDEXTENSION_CALL_OK;
 }
+
+/* Given an already connected hull, every old path that crosses the cut
+ * enters/leaves through a surviving neighbor of a retired box. If all these
+ * neighbors and all new panels are reachable from one surviving solid, each
+ * interrupted path has a replacement. A glass panel can be reached but
+ * cannot carry support. Failure to prove this says nothing about a split:
+ * the exact ordered traversal still decides. The bounds on scratch below
+ * only select an algorithm and never truncate the simulation. */
+enum { LOCAL_PANELS=320, LOCAL_RETIRED=64 };
+static int section_connected(const PanelBox *boxes, const int32_t *p){
+    int n=p[0], base=p[1], count=p[2], lost=p[3];
+    const int32_t *live=p+4, *removed=live+count;
+    int stack[LOCAL_PANELS], top=0, root=-1, needed=0;
+    unsigned char required[LOCAL_PANELS],seen[LOCAL_PANELS];
+    for(int k=0;k<lost;++k){
+        int i=removed[k];
+        if(i<0 || i>=base || !(boxes[i].leaf<0))return 0;
+    }
+    for(int k=0;k<count;++k){
+        int i=live[k];
+        if(i<0 || i>=n || !(boxes[i].leaf>=0))return 0;
+        int touched=i>=base;
+        for(int j=0;!touched && j<lost;++j)
+            touched=overlaps_panel(boxes+i,boxes+removed[j]);
+        required[k]=(unsigned char)touched;
+        needed+=touched;
+        seen[k]=0;
+        if(touched && boxes[i].leaf==0 && (root<0 || i<base))root=k;
+    }
+    if(!needed)return 0;
+    /* Only affected leaves? Start at a solid touching one of them. */
+    if(root<0){
+        int first=0;
+        while(!required[first])++first;
+        for(int k=0;k<count;++k)
+            if(boxes[live[k]].leaf==0 && overlaps_panel(boxes+live[k],boxes+live[first])){
+                root=k;
+                break;
+            }
+        if(root<0)return 0;
+    }
+    int anchored=live[root]<base;
+    stack[top++]=root;
+    seen[root]=1;
+    needed-=required[root];
+    while(top){
+        int a=live[stack[--top]];
+        for(int k=0;k<count;++k){
+            if(seen[k])continue;
+            int b=live[k];
+            if(!overlaps_panel(boxes+a,boxes+b))continue;
+            seen[k]=1;
+            needed-=required[k];
+            if(boxes[b].leaf==0){
+                stack[top++]=k;
+                if(b<base)anchored=1;
+            }
+            if(!needed && anchored)return 1;
+        }
+    }
+    return !needed && anchored;
+}
+static void call_panel_section(void *u,void *self,const void *const *args,GDExtensionInt argc,void *ret,GDExtensionCallError *err){
+    err->error=GDEXTENSION_CALL_ERROR_INVALID_ARGUMENT;err->argument=0;err->expected=PACK;
+    if(argc!=2 || type(args[0])!=PACK || type(args[1])!=INT32A)return;
+    int64_t verified=0;
+    if(read_int32 && enough((void*)args[1],3)){
+        const int32_t *packet=read_int32(get_int32_arr((void*)args[1]),0);
+        int n=packet[0],base=packet[1],count=packet[2],lost=packet[3];
+        if(n>0 && n<=1000000 && base>0 && base<=n &&
+           count>0 && count<=LOCAL_PANELS && lost>=0 && lost<=LOCAL_RETIRED &&
+           enough((void*)args[1],3+count+lost) && enough((void*)args[0],n*7-1)){
+            const PanelBox *boxes=(const PanelBox*)read_at(get_array((void*)args[0]),0);
+            verified=section_connected(boxes,packet);
+        }
+    }
+    destroy(ret);
+    from_int(ret,&verified);
+    err->error=GDEXTENSION_CALL_OK;
+}

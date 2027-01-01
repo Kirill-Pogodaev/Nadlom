@@ -17,6 +17,13 @@ var pines=[]
 var grass_mesh
 var glb_cache={}
 
+func rigid_model(asset_name:String):
+	if not glb_cache.has(asset_name):
+		var path="res://assets/ship_draw/"+asset_name+".scn"
+		if not ResourceLoader.exists(path):path="res://assets/"+asset_name+".glb"
+		glb_cache[asset_name]=load(path) if ResourceLoader.exists(path) else null
+	return glb_cache[asset_name]
+
 func glb_host(asset_name:String,x:float,y:float,z:float,w:float,h:float,d:float,rot_y:float=0.,scale_v:Vector3=Vector3.ONE,kind:int=1)->Node3D:
 	var b=part(x,y+h*.5,z,w,h,d,WOOD,kind)
 	b.rotation.y=rot_y
@@ -24,10 +31,9 @@ func glb_host(asset_name:String,x:float,y:float,z:float,w:float,h:float,d:float,
 	b.set_meta("hp",20)
 	if b.get_child_count()>0 and b.get_child(0) is MeshInstance3D:
 		b.get_child(0).hide()
-	var path="res://assets/"+asset_name+".glb"
-	if not glb_cache.has(path):
-		glb_cache[path]=load(path) if ResourceLoader.exists(path) else null
-	var scene=glb_cache[path]
+	# These models detach as one prop. Keep the GLB as the authoring
+	# source and fallback, with separate LOD chains and transparent pieces.
+	var scene=rigid_model(asset_name)
 	if scene:
 		var inst=scene.instantiate()
 		inst.position=Vector3(0.,-h*.5,0.)
@@ -36,10 +42,7 @@ func glb_host(asset_name:String,x:float,y:float,z:float,w:float,h:float,d:float,
 	return b
 
 func attach_glb(parent:Node3D,asset_name:String,local_pos:Vector3,rot_y:float=0.,scale_v:Vector3=Vector3.ONE):
-	var path="res://assets/"+asset_name+".glb"
-	if not glb_cache.has(path):
-		glb_cache[path]=load(path) if ResourceLoader.exists(path) else null
-	var scene=glb_cache[path]
+	var scene=rigid_model(asset_name)
 	if not scene: return null
 	var inst=scene.instantiate()
 	inst.position=local_pos

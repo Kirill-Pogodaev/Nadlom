@@ -15,6 +15,14 @@ var selected=0
 var fire_name=""
 var stats=""
 
+# Near the original, very large AABB the renderer chooses its full mesh.
+# Draw those same triangles in bounded tiles. Outside that band hand back
+# to the original mesh, including its imported distance LOD chain.
+var backdrop:MeshInstance3D
+var tiles:Node3D
+var nearby_bounds:AABB
+var previous_eye:=Vector3.INF
+
 func _init(game):
 	g=game
 	g.time_mode=0
@@ -39,7 +47,39 @@ func scenery(key):
 			var col=CollisionShape3D.new()
 			col.shape=shape
 			body.add_child(col)
+	if key in ["field","mine"]:_attach_scenery(n,key)
 	return n
+
+func _attach_scenery(root:Node3D,key:String):
+	var path="res://assets/ridge/tiles/"+key+".scn"
+	if not ResourceLoader.exists(path):return
+	var original=root.get_node_or_null("Forest" if key=="mine" else "Field")
+	if not original is MeshInstance3D or not original.visible:return
+	var group=load(path).instantiate()
+	if original.mesh.surface_get_array_index_len(0)!=group.get_meta(&"indices",-1):
+		group.free()
+		return
+	var mat=original.get_active_material(0)
+	for piece in group.get_children():
+		piece.material_override=mat
+		piece.cast_shadow=original.cast_shadow
+		piece.layers=original.layers
+	group.transform=original.transform
+	group.hide()
+	root.add_child(group)
+	backdrop=original
+	tiles=group
+	nearby_bounds=backdrop.global_transform*backdrop.get_aabb()
+	_update_scenery()
+
+func _update_scenery():
+	var eye=g.camera.global_position
+	if eye==previous_eye:return
+	previous_eye=eye
+	var near=nearby_bounds.grow(5. if tiles.visible else 3.).has_point(eye)
+	if tiles.visible==near:return
+	tiles.visible=near
+	backdrop.visible=not near
 
 func fragment(piece,vel):
 	var b=RigidBody3D.new()
@@ -63,6 +103,7 @@ func burst(p,r=1.):
 		g.puff(p+d*r*.4,"ff8d25" if j<6 else "534739",r*randf_range(1.,2.8),d*r*3.,.46 if j<6 else 2.,j<6)
 
 func tick(dt):
+	if tiles:_update_scenery()
 	elapsed+=dt
 	g.hud.queue_redraw()
 
