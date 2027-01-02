@@ -1,0 +1,22 @@
+CHECK bed top map 3 true
+CHECK matching mesh true
+CHECK swimming in deeper water true
+CHECK player stands on bottom true
+CHECK lower pier face true
+CHECK unchanged quay top true
+CHECK boarding only near surface true
+CHECK streaming preserves depth true
+CHECK submerged rock true
+CHECK no old-depth reaction true
+CHECK hull reacts at new depth true
+CHECK bed top map 6 true
+CHECK matching mesh true
+CHECK swimming in deeper water true
+CHECK player stands on bottom true
+CHECK lower destination pier true
+CHECK submerged island true
+FOUNDATIONS obstacles=50 mesh=50
+CHECK one foundation per physical island or reef true
+CHECK no old-depth reaction true
+CHECK hull reacts at new depth true
+TOTAL 20 failures 0 orphans 0.0

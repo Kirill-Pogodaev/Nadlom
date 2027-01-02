@@ -9,6 +9,7 @@ uniform vec4 ship_inverse_x = vec4(0.0);
 uniform vec4 ship_inverse_y = vec4(0.0);
 uniform vec4 ship_inverse_z = vec4(0.0);
 uniform float ship_mask = 0.0;
+uniform vec2 ship_span = vec2(-22.0,22.0);
 uniform vec2 quay_center = vec2(0.0, 14.0);
 uniform vec2 quay_half = vec2(24.0, 8.0);
 uniform float quay_enabled = 1.0;
@@ -48,7 +49,7 @@ void fragment() {
 			dot(ship_inverse_y.xyz, surface) + ship_inverse_y.w,
 			dot(ship_inverse_z.xyz, surface) + ship_inverse_z.w
 		);
-		// Match the exact 1.5x cargo ship hull curve (x = -22..22, beam = 5.0).
+		// Match the cargo ship hull curve (x = -22..22, beam = 5.0).
 		float beam = 5.0;
 		if (local.x > 10.0) {
 			float tb = clamp((local.x - 10.0) / 12.0, 0.0, 1.0);
@@ -57,10 +58,16 @@ void fragment() {
 			float ts = clamp((-local.x - 12.0) / 10.0, 0.0, 1.0);
 			beam = max(1.85, 5.0 * (1.0 - 0.58 * ts * ts));
 		}
-		float signed_edge = max(abs(local.x) - 21.92, abs(local.z) - beam + 0.04);
+		if (local.y < -0.82) {
+			float arc = clamp((-0.82-local.y)/0.96,0.0,1.0);
+			float keel_width = max(0.14,beam-min(beam*0.44,2.05));
+			beam = mix(keel_width,beam,sqrt(max(0.0,1.0-arc*arc)));
+		}
+		float end_edge = max(ship_span.x-local.x,local.x-ship_span.y);
+		float signed_edge = max(end_edge + 0.08, abs(local.z) - beam + 0.04);
 		// Water can pass above a submerged deck. While it lies between the
 		// keel and the deck, the moving hull conceals the surface completely.
-		if (signed_edge < 0.0 && local.y > -1.65 && local.y < 2.05) {
+		if (signed_edge < 0.0 && local.y > -1.78 && local.y < 2.0) {
 			discard;
 		}
 		wake = (1.0 - smoothstep(0.0, 0.85, signed_edge))

@@ -1,0 +1,10 @@
+COUNT 28 all 42 seed=583373617 origin (5.4, 3.6, -7.56)
+T=0 d50 0.000 r50 0.000 v50 9.366 above 0 risen 0 travel1 0 held 0 invalid 0
+T=1 d50 0.148 r50 0.143 v50 8.768 above 0 risen 0 travel1 0 held 0 invalid 0
+T=6 d50 0.087 r50 0.070 v50 0.636 above 0 risen 0 travel1 0 held 0 invalid 0
+T=12 d50 0.107 r50 0.057 v50 1.330 above 0 risen 1 travel1 0 held 0 invalid 0
+T=24 d50 0.507 r50 0.072 v50 2.978 above 0 risen 1 travel1 1 held 0 invalid 0
+T=45 d50 2.052 r50 0.165 v50 5.706 above 0 risen 1 travel1 24 held 0 invalid 0
+T=90 d50 2.589 r50 0.197 v50 0.000 above 0 risen 1 travel1 26 held 0 invalid 0
+T=180 d50 2.587 r50 0.197 v50 0.000 above 0 risen 1 travel1 26 held 0 invalid 0
+MESH triangles=192 smooth=192 parallel=2 inverted=0

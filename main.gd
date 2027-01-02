@@ -16,6 +16,7 @@ var ladder_hold=null
 var ladder_detach=0.
 var swimming=false
 var underwater=false
+var sea_boundary
 var flying=false
 var cam_yaw=0.
 var cam_pitch=.28
@@ -1565,6 +1566,7 @@ func release_world():
 	active_laser=null
 	active_laser_halo=null
 	ship=null
+	sea_boundary=null
 	if harbour: harbour.active_ship=null
 	harbour=null
 	fluid=null
@@ -1738,6 +1740,9 @@ func start(i):
 	finish_world()
 
 func finish_world():
+	if ship:
+		sea_boundary=preload("res://sea_boundary.gd").new()
+		sea_boundary.setup(ship)
 	equip(8 if level==5 else 0)
 	resume()
 
@@ -2002,6 +2007,11 @@ func toggle_sim_pause():
 	if ship and ship.hold:
 		# Properly wait & finalize any running worker thread BEFORE freezing!
 		if ship.hold.task_id!=-1:ship.hold._apply_completed()
+		# The last worker reply predates camera movement on pause. Seed
+		# only its eye flag for the interval before the next water reply.
+		if not sim_paused and ship.hold.paused_index:
+			ship.hold.state[55]=1. if underwater else 0.
+		ship.hold.paused_index=null
 		if not sim_paused and ship.portals_dirty:ship.refresh_portals()
 		ship.hold.elapsed=0.
 		ship.hold.pending_step=false
@@ -2043,6 +2053,15 @@ func toggle_sim_pause():
 func _process(_dt):
 	if active and not demo and not sim_paused and debris_meter:debris_meter.record(fluid)
 
+func update_immersion():
+	if not sea_boundary or not camera:return
+	var wet:bool=sea_boundary.update_view(ship,camera.global_position,sim_paused,underwater)
+	if wet==underwater:return
+	underwater=wet
+	var env=get_world_3d().environment
+	if env:sea_boundary.set_environment(env,wet)
+	if hud:hud.queue_redraw()
+
 func _physics_process(dt):
 	if not active or demo: return
 	if not sim_paused:
@@ -2066,29 +2085,7 @@ func _physics_process(dt):
 		if wet!=swimming:
 			swimming=wet
 			if wet and not sim_paused: ship.splash(player.position,.95)
-		var env=get_world_3d().environment if get_world_3d() else null
-		if env and camera:
-			var cam_pos=camera.global_position
-			var sub=false
-			if ship.inside(cam_pos):
-				sub=(ship.hold.count>0 and ship.hold.state[55]>.5 and not sim_paused) or (cam_pos.y<ship.surface_at(cam_pos)-0.08)
-			else:
-				sub=cam_pos.y<ship.wave_height(cam_pos.x,cam_pos.z)-.02
-			if sub!=underwater:
-				underwater=sub
-				if sub:
-					env.fog_light_color=Color("0a384a")
-					env.fog_density=.14
-					env.ambient_light_color=Color("4b8ca3")
-					env.ambient_light_energy=.48
-					env.fog_sky_affect=.88
-				else:
-					env.fog_light_color=Color("9eb1bc")
-					env.fog_density=[.009,.004,.003][quality]
-					env.ambient_light_color=Color("c8d9ed")
-					env.ambient_light_energy=.56
-					env.fog_sky_affect=.21
-				hud.queue_redraw()
+		update_immersion()
 	if not sim_paused:
 		tick+=dt
 		if tick>=.2:

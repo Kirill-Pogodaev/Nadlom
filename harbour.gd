@@ -18,6 +18,8 @@ const TRUNK = "593b29"
 const SLATE = "3d474d"
 const GRANITE = "535f66"
 
+const SEABED_Y=preload("res://ship.gd").SEABED_Y
+const BED_CENTER=SEABED_Y-1.
 const CHUNK_SIZE = 120.0
 const LOAD_R = 2
 const UNLOAD_R = 4
@@ -49,7 +51,7 @@ func build():
 	stream(Vector3(0.,0.,-9.6),true)
 
 func sea():
-	bed_node=g.ground(Vector3(0,-25,0),Vector3(768,2,768),"16333d")
+	bed_node=g.ground(Vector3(0,BED_CENTER,0),Vector3(768,2,768),"16333d")
 	var mat=ShaderMaterial.new()
 	mat.shader=preload("res://sea.gdshader")
 	var noise=FastNoiseLite.new()
@@ -130,9 +132,13 @@ func gangway_box(ramp:StaticBody3D,local_position:Vector3,size:Vector3,color:Str
 	var t=ramp.transform
 	add(t*local_position,size,color,t.basis)
 
+# Extend the existing ground boxes downwards, preserving every top face.
+func foundation(x:float,top:float,z:float,width:float,length:float,color:String):
+	g.ground(Vector3(x,(top+SEABED_Y)*.5,z),Vector3(width,top-SEABED_Y,length),color)
+
 func quay():
 	# The pier remains at y=2. A sloping gangway reaches the larger deck at y=3.5.
-	g.ground(Vector3(0,-6,14),Vector3(48,16,16),"818274")
+	foundation(0,2.,14,48,16,"818274")
 	static_obstacles.append(["box",Vector3(0.,0.,14.),Vector3(24.,0.,8.),6.])
 	# The lower end sinks beneath the quay surface so there is no vertical lip.
 	# Lengthened gangway aligned flush from quay (z=6.0, y=2.0) to open ship gate (z=-3.6, y=3.60).
@@ -218,7 +224,7 @@ func stores():
 	crate(-17.1,3.21,9.5)
 	for x in [12.4,13.95,15.5,-11,-9.5]: crate(x,2,20.2)
 	# Cargo shed at the edge facing the sea.
-	g.ground(Vector3(0,-6,30),Vector3(48,16,16),"818274")
+	foundation(0,2.,30,48,16,"818274")
 	static_obstacles.append(["box",Vector3(0.,0.,30.),Vector3(24.,0.,8.),9.])
 	var shed=g.ground(Vector3(0,5.33,30),Vector3(41,6.66,11),"b6b5aa")
 	box(0,8.73,30,42,.35,12.5,BLUE)
@@ -270,8 +276,8 @@ func crane(x,z,sign_x):
 func breakwater():
 	# Doubled harbour basin: wide maneuvering room on all sides of the moored ship.
 	# Ship (50.4 x 13.0 m) sits at (0, 0, -9.6): 52 m north, 53 m east, 46+ m west clear.
-	g.ground(Vector3(57,-6,-74),Vector3(66,15,12),"969490")
-	g.ground(Vector3(84,-6,-18),Vector3(12,15,124),"969490")
+	foundation(57,1.5,-74,66,12,"969490")
+	foundation(84,1.5,-18,12,124,"969490")
 	static_obstacles.append(["box",Vector3(57.,0.,-74.),Vector3(33.,0.,6.),10.])
 	static_obstacles.append(["box",Vector3(84.,0.,-18.),Vector3(6.,0.,62.),10.])
 	crane(36,-73,-1)
@@ -294,7 +300,7 @@ func breakwater():
 		add(p,s,[COAL,BLUE,STEEL][i%3],b)
 		g.shape(rocks,s,p)
 		rocks.get_child(-1).basis=b
-	g.ground(Vector3(hx,-6,hz),Vector3(11,19,11),"969490")
+	foundation(hx,3.5,hz,11,11,"969490")
 	for i in 5:
 		drum(hx,4.75+2.5*i,hz,5-i*.43,2.51,CREAM if i%2==0 else RUST)
 	drum(hx,16,hz,4.5,.4,COAL)
@@ -322,7 +328,7 @@ func shore():
 		var r=108.+sin(5.*a)*5.+sin(11.*a)*3.+rng.randf_range(-1.5,1.5)
 		var h=9.+sin(4.*a)*2.4+cos(7.*a)*2.8+sin(a*17.)+rng.randf_range(-.8,.8)
 		rows.append([
-			d*(r-1.)+Vector3.DOWN*3.,
+			d*(r-1.)+Vector3.UP*SEABED_Y,
 			d*r+Vector3.UP*rng.randf_range(.2,1.5),
 			d*(r+4.)+Vector3.UP*(h*.47),
 			d*(r+12.)+Vector3.UP*h,
@@ -383,7 +389,7 @@ func stream(center:Vector3,at_berth:=false):
 	var sz=roundf(center.z/16.)*16.
 	var at=Vector3(sx,0.,sz)
 	if sea_node and sea_node.position!=at:sea_node.position=at
-	at.y=-25.
+	at.y=BED_CENTER
 	if bed_node and bed_node.position!=at:bed_node.position=at
 	var ck=Vector2i(floori(center.x/CHUNK_SIZE),floori(center.z/CHUNK_SIZE))
 	if ck==last_chunk: return
@@ -487,6 +493,11 @@ func add_cyl_col(body:StaticBody3D,p:Vector3,rad:float,h:float):
 	cs.position=p
 	body.add_child(cs)
 
+func chunk_foundation(store:Dictionary,body:StaticBody3D,x:float,z:float,radius:float,top:float):
+	add_cyl_col(body,Vector3(x,(top+SEABED_Y)*.5,z),radius,top-SEABED_Y)
+	# Reuse the chunk's cylinder batch. Floating buoys have no such base.
+	chunk_drum(store,x,(SEABED_Y-.3)*.5,z,radius*2.,-.3-SEABED_Y,SLATE)
+
 func build_pine(store:Dictionary,x:float,y:float,z:float,h:float,rot:float):
 	var rb=Basis(Vector3.UP,rot)
 	chunk_drum(store,x,y+h*.22,z,h*.11,h*.48,TRUNK,rb)
@@ -500,7 +511,7 @@ func build_island(store:Dictionary,body:StaticBody3D,obs:Array,crng:RandomNumber
 	var yaw=crng.randf_range(0.,TAU)
 	# Solid circle collision matches the shoreline perimeter tightly.
 	obs.append(["circle",Vector3(cx,0.,cz),rad*.96,h+4.])
-	add_cyl_col(body,Vector3(cx,h*.28-2.0,cz),rad*.94,h+6.)
+	chunk_foundation(store,body,cx,cz,rad*.94,h*.78+1.)
 	# Foam collar + sandy beach skirt.
 	chunk_drum(store,cx,.08,cz,rad*2.14,.16,FOAM)
 	chunk_drum(store,cx,-.45,cz,rad*2.0,2.2,SAND)
@@ -572,7 +583,7 @@ func build_island(store:Dictionary,body:StaticBody3D,obs:Array,crng:RandomNumber
 func build_rock_spire(store:Dictionary,body:StaticBody3D,obs:Array,crng:RandomNumberGenerator,cx:float,cz:float,rad:float):
 	var h=rad*crng.randf_range(1.8,2.8)
 	obs.append(["circle",Vector3(cx,0.,cz),rad*.98,h+1.])
-	add_cyl_col(body,Vector3(cx,h*.35-.5,cz),rad*.92,h+4.)
+	chunk_foundation(store,body,cx,cz,rad*.92,h*.85+1.5)
 	# Waterline foam collar.
 	chunk_drum(store,cx,.07,cz,rad*2.18,.14,FOAM)
 	# Central leaning basalt spire.
@@ -618,13 +629,13 @@ func build_caisson_wreck(store:Dictionary,body:StaticBody3D,obs:Array,crng:Rando
 	obs.append(["box",Vector3(cx,0.,cz),Vector3(hx,0.,hz),8.5])
 	var cs=CollisionShape3D.new()
 	var bx=BoxShape3D.new()
-	bx.size=Vector3(hx*2.,8.,hz*2.)
+	bx.size=Vector3(hx*2.,5.5-SEABED_Y,hz*2.)
 	cs.shape=bx
-	cs.position=Vector3(cx,1.5,cz)
+	cs.position=Vector3(cx,(5.5+SEABED_Y)*.5,cz)
 	body.add_child(cs)
 	# Foam skirt + weathered concrete caisson block.
 	chunk_box(store,cx,.08,cz,hx*2.18,.14,hz*2.18,FOAM)
-	chunk_box(store,cx,.3,cz,hx*2.,3.2,hz*2.,GRANITE)
+	chunk_box(store,cx,(1.9+SEABED_Y)*.5,cz,hx*2.,1.9-SEABED_Y,hz*2.,GRANITE)
 	chunk_box(store,cx,1.82,cz,hx*2.04,.35,hz*2.04,YELLOW)
 	# Mooring bollards at corners.
 	for sx in [-1.,1.]:

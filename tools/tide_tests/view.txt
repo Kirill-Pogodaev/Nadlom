@@ -1,0 +1,7 @@
+PIC wall rgb (0.3098, 0.1098, 0.102, 1.0) mode 0 visible true
+PIC gap_reference rgb (0.2549, 0.2863, 0.2824, 1.0) mode 0 visible false
+PIC gap rgb (0.1059, 0.349, 0.4784, 1.0) mode 0 visible true
+PIC hold rgb (0.2392, 0.4392, 0.5961, 1.0) mode 0 visible true
+PIC inlet rgb (0.0314, 0.1804, 0.2431, 1.0) mode 2 visible false
+PIC under rgb (0.0941, 0.3294, 0.502, 1.0) mode 1 visible false
+FINAL failures 0

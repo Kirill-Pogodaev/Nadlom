@@ -5,7 +5,7 @@
 #define API(n) GDExtensionInterface##n
 static API(GetProcAddress) api;
 static GDExtensionClassLibraryPtr library;
-static uint64_t names[27], empty;
+static uint64_t names[28], empty;
 static GDExtensionVariantGetInternalPtrFunc get_array, get_vec3_arr, get_int32_arr, get_arr;
 static API(PackedFloat32ArrayOperatorIndex) data_at;
 static API(PackedFloat32ArrayOperatorIndexConst) read_at;
@@ -46,6 +46,34 @@ static int enough(void *v, int last) {
 }
 #include "debris.h"
 #include "panel_groups.h"
+
+/* Convert an immutable pause snapshot into horizontal cell lists once.
+ * No global grids, scene access, or writes to the solver packet. Each
+ * entry is a one-based particle index. See paused_water.gd for queries. */
+static void call_pause_cells(void *u,void *self,const void *const *args,GDExtensionInt argc,void *ret,GDExtensionCallError *err){
+    enum { NX=68, NZ=20, CELLS=NX*NZ };
+    err->error=GDEXTENSION_CALL_ERROR_INVALID_ARGUMENT;err->argument=0;err->expected=PACK;
+    if(argc!=2 || type(args[0])!=PACK || type(args[1])!=INT32A || !enough((void*)args[0],HEADER-1))return;
+    const float *s=read_at(get_array((void*)args[0]),0);
+    if(!(s[0]>=0.f && s[0]<=MAXP))return;
+    int count=(int)s[0];
+    if(!enough((void*)args[0],HEADER+7*count-1) || !enough((void*)args[1],CELLS+count-1))return;
+    destroy(ret);
+    copy(ret,args[1]);
+    int32_t *head=int32_at(get_int32_arr(ret),0),*link=head+CELLS;
+    for(int k=0;k<CELLS;k++)head[k]=0;
+    for(int i=0;i<count;i++){
+        const float *p=s+HEADER+7*i;
+        float x=p[0]/.72f+NX/2, z=p[2]/.72f+NZ/2;
+        link[i]=0;
+        if(!(x>=0.f && x<NX && z>=0.f && z<NZ))continue;
+        int cell=(int)x+(int)z*NX;
+        link[i]=head[cell];
+        head[cell]=i+1;
+    }
+    err->error=GDEXTENSION_CALL_OK;
+}
+
 static void call(void *u,void *self,const void *const *args,GDExtensionInt n,void *ret,GDExtensionCallError *err) {
     err->error=GDEXTENSION_CALL_ERROR_INVALID_ARGUMENT;
     err->argument=0;
@@ -306,6 +334,7 @@ static void startup(void *u,GDExtensionInitializationLevel level) {
     name(names+24,"surface_finish_bounded",0);
     name(names+25,"panel_groups",0);
     name(names+26,"panel_section",0);
+    name(names+27,"pause_cells",0);
     static GDExtensionClassCreationInfo6 spec={.is_abstract=1,.is_exposed=1,.free_instance_func=unused_free};
     ((API(ClassdbRegisterExtensionClass6))api("classdb_register_extension_class6"))(library,names,names+1,&spec);
     register_debris();
@@ -348,6 +377,9 @@ static void startup(void *u,GDExtensionInitializationLevel level) {
     GDExtensionClassMethodInfo section={.name=names+26,.call_func=call_panel_section,.method_flags=49,
         .has_return_value=1,.return_value_info=&slice_args[1],.argument_count=2,.arguments_info=section_args,.arguments_metadata=slice_meta};
     ((API(ClassdbRegisterExtensionClassMethod))api("classdb_register_extension_class_method"))(library,names,&section);
+    GDExtensionClassMethodInfo pause={.name=names+27,.call_func=call_pause_cells,.method_flags=49,
+        .has_return_value=1,.return_value_info=&group_info,.argument_count=2,.arguments_info=section_args,.arguments_metadata=slice_meta};
+    ((API(ClassdbRegisterExtensionClassMethod))api("classdb_register_extension_class_method"))(library,names,&pause);
     GDExtensionClassMethodInfo scmethod={.name=names+12,.call_func=call_scan_portals,.method_flags=49,
         .has_return_value=1,.return_value_info=&vec3a_info,.argument_count=3,.arguments_info=scan_args,.arguments_metadata=slice_meta};
     ((API(ClassdbRegisterExtensionClassMethod))api("classdb_register_extension_class_method"))(library,names,&scmethod);
@@ -356,7 +388,7 @@ static void shutdown(void *u,GDExtensionInitializationLevel level){
     if(level!=GDEXTENSION_INITIALIZATION_SCENE)return;
     ((API(ClassdbUnregisterExtensionClass))api("classdb_unregister_extension_class"))(library,names);
     GDExtensionPtrDestructor drop=((API(VariantGetPtrDestructor))api("variant_get_ptr_destructor"))(GDEXTENSION_VARIANT_TYPE_STRING_NAME);
-    for(int i=0;i<27;i++)drop(names+i);
+    for(int i=0;i<28;i++)drop(names+i);
     release_dynamic_links();
     water_pool_shutdown();
 }

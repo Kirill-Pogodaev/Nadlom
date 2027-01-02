@@ -2,6 +2,7 @@ extends RefCounted
 
 const CONTAINER_MODELS=["ship_container","ship_container_blue","ship_container_teal","ship_container_ochre"]
 const CONTAINER_COUNT=8
+const SEABED_Y=preload("res://ship.gd").SEABED_Y
 # Doubled scenic S-curve storm voyage (760 m long, 270 m wide!) with real pine-forested islands & fair reef passes!
 const DEST_POS=Vector3(740.0,0.0,-30.0)
 const DEST_RADIUS=48.0
@@ -23,6 +24,7 @@ var lightning_timer=5.5
 var lightning_flash=0.0
 var base_sun_energy=0.68
 var storm_obstacles=[]
+var underwater_bases:Array[Transform3D]=[]
 var buoys=[]
 var containers=[]
 var saved_count=CONTAINER_COUNT
@@ -87,7 +89,7 @@ func setup_storm_atmosphere():
 	root.add_child(rain)
 
 func build_storm_sea():
-	g.ground(Vector3(360,-25,0),Vector3(2000,2,2000),"0f2630")
+	g.ground(Vector3(360,SEABED_Y-1.,0),Vector3(2000,2,2000),"0f2630")
 	sea_material=ShaderMaterial.new()
 	sea_material.shader=preload("res://sea.gdshader")
 	var noise=FastNoiseLite.new(); noise.frequency=0.068; noise.fractal_octaves=4
@@ -104,16 +106,46 @@ func build_storm_sea():
 	sea_node.position=Vector3(360,0,0)
 	root.add_child(sea_node)
 
+func add_foundation(body:StaticBody3D,radius:float,height:float):
+	var col=CollisionShape3D.new()
+	var cyl=CylinderShape3D.new()
+	cyl.radius=radius
+	cyl.height=height-SEABED_Y
+	col.shape=cyl
+	col.position.y=(height+SEABED_Y)*.5
+	body.add_child(col)
+	var center=body.position+Vector3.UP*((SEABED_Y-.4)*.5)
+	var scale=Vector3(radius,-.4-SEABED_Y,radius)
+	underwater_bases.append(Transform3D(Basis.from_scale(scale),center))
+
+# One instanced mesh for the submerged parts of all islands and reefs.
+func bake_foundations():
+	var cylinder=CylinderMesh.new()
+	cylinder.top_radius=1.
+	cylinder.bottom_radius=1.
+	cylinder.height=1.
+	cylinder.radial_segments=18
+	cylinder.rings=0
+	cylinder.cap_bottom=false
+	var batch=MultiMesh.new()
+	batch.mesh=cylinder
+	batch.transform_format=MultiMesh.TRANSFORM_3D
+	batch.instance_count=underwater_bases.size()
+	for i in underwater_bases.size():batch.set_instance_transform(i,underwater_bases[i])
+	underwater_bases.clear()
+	var bases=MultiMeshInstance3D.new()
+	bases.name="SubmergedRock"
+	bases.multimesh=batch
+	bases.material_override=g.material("3d474d",4)
+	bases.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(bases)
+
 func add_sea_stack(pos:Vector3,radius:float,height:float,use_b:bool=false):
 	var stack=StaticBody3D.new()
 	stack.collision_layer=1; stack.collision_mask=0
 	root.add_child(stack)
 	stack.position=pos
-	var col=CollisionShape3D.new()
-	var cyl=CylinderShape3D.new()
-	cyl.radius=radius; cyl.height=height+18.0
-	col.shape=cyl; col.position.y=height*0.5-9.0
-	stack.add_child(col)
+	add_foundation(stack,radius,height)
 	glb(stack,"storm_stack_b" if use_b else "storm_stack_a",Vector3.ZERO,pos.x*0.37+pos.z*0.19,Vector3(radius*1.08,height*0.36,radius*1.08))
 	var foam_ring=MeshInstance3D.new()
 	var fm=CylinderMesh.new()
@@ -132,11 +164,7 @@ func add_island(pos:Vector3,radius:float,height:float,seed_val:int):
 	isl.collision_layer=1; isl.collision_mask=0
 	root.add_child(isl)
 	isl.position=pos
-	var col=CollisionShape3D.new()
-	var cyl=CylinderShape3D.new()
-	cyl.radius=radius; cyl.height=height+18.0
-	col.shape=cyl; col.position.y=height*0.5-9.0
-	isl.add_child(col)
+	add_foundation(isl,radius,height)
 	# Smooth sloped natural beach + mossy grassy dome hill (NOT a flat cake cylinder!)
 	var sand=MeshInstance3D.new()
 	var sm=CylinderMesh.new(); sm.top_radius=radius*0.86; sm.bottom_radius=radius*1.08; sm.height=2.8; sm.radial_segments=18
@@ -215,6 +243,7 @@ func build_islands_reefs_and_port():
 		[Vector3(662,0,-52),8.0,12.0,true],
 	]
 	for r in reefs: add_sea_stack(r[0],r[1],r[2],r[3])
+	bake_foundations()
 
 	# Clear S-curve fairway buoys guiding the captain around islands & skerries!
 	var fairway=[
@@ -230,7 +259,7 @@ func build_islands_reefs_and_port():
 
 	# Destination Harbor Pier + Striped Lighthouse + Portal Crane + Port Cargo
 	var pier_p=DEST_POS+Vector3(34,0,0)
-	g.ground(pier_p+Vector3(0,-5,0),Vector3(50,14,132),"6f7473")
+	g.ground(pier_p+Vector3(0,(2.+SEABED_Y)*.5,0),Vector3(50,2.-SEABED_Y,132),"6f7473")
 	storm_obstacles.append(["box",Vector3(pier_p.x,0,pier_p.z),Vector3(25,0,66),7.0])
 	glb(root,"storm_lighthouse",DEST_POS+Vector3(38,2.0,-22))
 	g.light(DEST_POS+Vector3(38,31.5,-22),"ffdc7a",95,5.5)

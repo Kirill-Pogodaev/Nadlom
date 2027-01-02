@@ -3,6 +3,8 @@ extends RefCounted
 const HEADER=64
 const BOX=27
 var state=PackedFloat32Array()
+var paused_index
+var sea_span=Vector2(-22.,22.)
 var walls=PackedFloat32Array()
 var capacity:int
 var spacing:float
@@ -110,6 +112,7 @@ func put(p:Vector3,v:Vector3)->bool:
 	if task_id!=-1:
 		queued_puts.append([p,v])
 		return true
+	if paused_index:paused_index=null
 	var start=HEADER+int(state[0])*7
 	write_vector(state,start,p)
 	write_vector(state,start+3,v)
@@ -145,6 +148,7 @@ func body_box(data:PackedFloat32Array,t:Transform3D,size:Vector3,mass=0.,v=Vecto
 func _clear_empty():
 	# No future job is guaranteed when the last particle is removed.
 	if count!=0:return
+	paused_index=null
 	for i in range(12,40):state[i]=0.
 	state[43]=-1000.
 	state[44]=0.
@@ -193,6 +197,7 @@ func integrate(dt:float,moving:PackedFloat32Array=PackedFloat32Array()):
 		state[50]=mini(admit_from,int(state[0]))
 		state[52]=1.
 		admit_from=-1
+	paused_index=null
 	state=ClassDB.class_call_static(&"SeverWater",&"solve",state)
 	entered-=state[51]
 	if queued_pumps>0:
@@ -329,6 +334,7 @@ func _apply_completed():
 	WorkerThreadPool.wait_for_task_completion(task_id)
 	task_id=-1
 	state=work_state
+	paused_index=null
 	if queued_puts.size()>0:
 		# The inlet test must also cover drops that arrived during solve().
 		admit_from=int(state[0])
@@ -472,9 +478,25 @@ func blast(center:Vector3,radius:float):
 		var impulse=(delta.normalized()+Vector3.UP*.45)*(1.-delta.length()/radius)*6.
 		write_vector(state,ofs,read_vector(state,ofs)+impulse)
 
+func still_water():
+	if not paused_index or paused_index.link.size()!=int(state[0]):
+		paused_index=preload("res://paused_water.gd").new(state)
+	return paused_index
+
+func camera_wet(p:Vector3,paused:bool,was_wet:bool)->bool:
+	if state[0]<1.:return false
+	if paused:
+		return still_water().density(state,p)>(.24 if was_wet else .34)
+	# state[55] is the eye density test from the last completed solve.
+	# A maximum taken from a sparse column can include higher decks.
+	return state[55]>.5
+
 func nearby_surface(ship,world_point:Vector3)->float:
 	var local=ship.hull.to_local(world_point)
-	if not ship.g.sim_paused and world_point.is_equal_approx(ship.g.player.global_position):
+	if ship.g.sim_paused:
+		if state[0]<1.:return -INF
+		return still_water().level(state,local,ship.hull.global_transform)
+	if world_point.is_equal_approx(ship.g.player.global_position):
 		var cached_p=read_vector(state,40)
 		if local.distance_squared_to(cached_p)<0.35:
 			return state[43] if state[44]>1. else -INF

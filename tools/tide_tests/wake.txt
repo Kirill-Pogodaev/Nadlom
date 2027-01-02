@@ -1,0 +1,13 @@
+CHECK deck material paint and surface match true
+CHECK texture follows debris, plate intact true
+CHECK reuses debris material true
+CHECK untextured material shared unchanged true
+MESH vertices 480 axial tris 240
+CHECK all 16 meshes closed, outward flat faces true
+CHECK rotated panel faces outward at unchanged speed true
+CHECK back surface true
+CHECK solid block unchanged true
+CHECK all layers settle true
+CHECK all layers move after second disturbance true
+FINAL 10 checks, failures 0 moved=3 released=4
+CLEAN 1 orphan 0.0

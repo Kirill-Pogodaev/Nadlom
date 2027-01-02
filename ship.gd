@@ -8,7 +8,8 @@ const SCALE=Vector3.ONE*1.8
 const RHO=1000.0
 const GRAVITY=9.81
 const WATER_WEIGHT=0.68
-const SEABED_Y=-24.0
+# World Y at the top face shared by both sea maps and vessel contacts.
+const SEABED_Y=-48.0
 const QUAY_Z=6.0
 const HALF_LEN=22.0
 var dry_mass=0.
@@ -252,6 +253,9 @@ func update_sea():
 		var row=Vector3(inv.basis.x[axis],inv.basis.y[axis],inv.basis.z[axis])
 		sea_material.set_shader_parameter(["ship_inverse_x","ship_inverse_y","ship_inverse_z"][axis],Vector4(row.x,row.y,row.z,inv.origin[axis]))
 	sea_material.set_shader_parameter("sea_time",wave_time)
+	if hold and (hold.sea_span.x!=x_min_hull or hold.sea_span.y!=x_max_hull):
+		hold.sea_span=Vector2(x_min_hull,x_max_hull)
+		sea_material.set_shader_parameter("ship_span",hold.sea_span)
 
 func bay_capacity(i:int)->float:
 	return 6.0*beam(-18.+i*6.)*2.0*(BAY_TOP-BAY_BOTTOM)*pow(SCALE.x,3.)
@@ -660,7 +664,7 @@ func damage(point,radius,dir,blast=true,slot=-1):
 			regions.append([item[0],item[1],a])
 		for item in f.removed:
 			f.radius=radius
-			var chip=f.fragment(b.to_global(item[0]),item[1]*SCALE,original.material_override,k,Materials.profile(k,b))
+			var chip=f.fragment(b.to_global(item[0]),item[1]*SCALE,original.material_override,k,Materials.profile(k,b),size*SCALE)
 			regions.append([item[0],item[1],chip])
 			if skin: breach(b.transform*item[0],item[1])
 			f.radius=reach
@@ -1155,7 +1159,7 @@ func step(dt):
 					damage(wp,clampf(maxf(impact_v*.95,scrape_v*.65),1.6,4.8),Vector3.DOWN,true)
 			# Only collide with the actual sea-facing front edge of the pier (5.85..8.5),
 			# NOT an infinite phantom wall extending behind the warehouse (z=8.5..+inf)!
-			if harbour_quay_enabled and wp.z>QUAY_Z-.15 and wp.z<8.5 and wp.y>-4. and wp.y<4.5 and absf(wp.x)<24.2:
+			if harbour_quay_enabled and wp.z>QUAY_Z-.15 and wp.z<8.5 and wp.y>SEABED_Y and wp.y<4.5 and absf(wp.x)<24.2:
 				var qpen=minf(wp.z-(QUAY_Z-.15),2.0)
 				var v_pt=lin_vel+ang_vel.cross(wp-cog_w)
 				var qfn=clampf(total_mass*(qpen*5.5)+maxf(0.,v_pt.z)*total_mass*1.8,0.,total_mass*GRAVITY*3.5)
@@ -1721,7 +1725,7 @@ func near_helm(world_pos:Vector3)->bool:
 
 func inside(pos_w:Vector3)->bool:
 	var p=hull.to_local(pos_w)
-	return absf(p.x)<22. and absf(p.z)<beam(p.x) and p.y>BAY_BOTTOM and p.y<BAY_TOP
+	return p.x>x_min_hull and p.x<x_max_hull and absf(p.z)<beam(p.x) and p.y>BAY_BOTTOM and p.y<BAY_TOP
 
 func is_wet(world_point:Vector3)->bool:
 	return world_point.y+(.76 if inside(world_point) else .12)<surface_at(world_point)
@@ -1731,7 +1735,8 @@ func surface_at(world_point:Vector3)->float:
 	return wave_height(world_point.x,world_point.z)
 
 func boarding(pos):
-	if inside(pos) or pos.y>.62: return null
+	# Only a swimmer near the surface can reach a boarding ledge.
+	if pos.y>.62 or pos.y < -2.4 or inside(pos): return null
 	# Yellow quay ladders and the edges of the pier are reachable from the sea.
 	if harbour_quay_enabled:
 		if pos.z>=3.9 and pos.z<6.2 and abs(pos.x)<24.:

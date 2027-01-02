@@ -6,7 +6,7 @@ extends RefCounted
 const Surface=preload("res://hold.gd").Surface
 const CELL=4.0
 const EDGE=0.005
-const SEA_MASK=AABB(Vector3(-9.9,-1.62,-4.93),Vector3(19.8,3.63,9.86))
+const SEA_MASK=AABB(Vector3(-9.9,-.81,-4.93),Vector3(19.8,2.80,9.86))
 var hold
 var sea:Node3D
 var pages:Array=[]
@@ -159,7 +159,7 @@ func update(cam:Camera3D,hull:Transform3D):
 			# Port sea.gdshader discards this interior and the sum of its
 			# three wave amplitudes is .41. The storm uses a different sea.
 			var region=hull*limit
-			sea_blocked=SEA_MASK.encloses(limit) or region.position.y>.43 or region.end.y<-.43
+			sea_blocked=(SEA_MASK.encloses(limit) and limit.position.x>hold.sea_span.x+.08 and limit.end.x<hold.sea_span.y-.08) or region.position.y>.43 or region.end.y<-.43
 	_pages(full)
 	if sea and sea.visible==sea_blocked:sea.visible=not sea_blocked
 	hold.present_surface(state)

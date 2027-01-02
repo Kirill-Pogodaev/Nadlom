@@ -572,33 +572,68 @@ func split_box(center,size,depth):
 	else: kept.append([center,size])
 
 func chip_mesh(variant):
-	if chips.has(variant): return chips[variant]
-	# Uneven fracture planes on the exposed faces. Shared geometry avoids
-	# allocating a new mesh resource for every piece.
+	if chips.has(variant):return chips[variant]
+	# The original sheet has flat painted faces. Chip one corner instead
+	# of warping all eight vertices and averaging normals across edges.
 	var rng=RandomNumberGenerator.new()
 	rng.seed=variant+766
+	var corner=variant&7
 	var points=[]
 	for i in 8:
-		var v=Vector3(1 if i&1 else -1,1 if i&2 else -1,1 if i&4 else -1)
-		for j in 3: v[j]*=rng.randf_range(.33,.57)
-		points.append(v)
+		points.append(Vector3(1 if i&1 else -1,1 if i&2 else -1,1 if i&4 else -1)*.46)
+	var cuts={}
+	for bit in [1,2,4]:
+		var neighbor=corner^bit
+		cuts[neighbor]=points[corner].lerp(points[neighbor],rng.randf_range(.10,.24))
+	var cap=cuts.values()
+	if (cap[2]-cap[0]).cross(cap[1]-cap[0]).dot(points[corner])<0.:cap.reverse()
+	var faces=[cap]
+	for q in [[0,1,3,2],[4,6,7,5],[0,4,5,1],[2,3,7,6],[0,2,6,4],[1,5,7,3]]:
+		var face=[]
+		for i in 4:
+			if q[i]==corner:
+				face.append(cuts[q[(i+3)%4]])
+				face.append(cuts[q[(i+1)%4]])
+			else:face.append(points[q[i]])
+		faces.append(face)
 	var st=SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for q in [[0,1,3,2],[4,6,7,5],[0,4,5,1],[2,3,7,6],[0,2,6,4],[1,5,7,3]]:
-		for i in [0,1,2,0,2,3]:
-			st.add_vertex(points[q[i]])
-	st.generate_normals()
+	for face in faces:
+		var normal=(face[2]-face[0]).cross(face[1]-face[0]).normalized()
+		for i in range(2,face.size()):
+			for j in [0,i-1,i]:
+				st.set_normal(normal)
+				st.add_vertex(face[j])
+	st.index()
 	chips[variant]=st.commit()
 	return chips[variant]
 
-func fragment(pos,size,mat,kind,profile=-1):
+# Radial motion nearly parallel to a plate jams shards into the uncut
+# rim in the first few Jolt steps. Redirect a surface break through its
+# open face, preserving speed, collisions and individual angular motion.
+func release_direction(direction:Vector3,panel_size:Vector3)->Vector3:
+	var axis=panel_size.min_axis_index()
+	var depth=panel_size[axis]
+	if depth<=0. or depth>.65*minf(panel_size[(axis+1)%3],panel_size[(axis+2)%3]):return direction
+	var normal=basis[axis].normalized()
+	var offset=normal.dot(hit_center-origin)
+	if absf(offset)>.55*depth+.10:return direction
+	if absf(offset)<.01:offset=direction.dot(normal)
+	if offset<0.:normal=-normal
+	var along=direction.dot(normal)
+	if along>=.91:return direction
+	var tangent=direction-normal*along
+	return (tangent*.43+normal).normalized()
+
+func fragment(pos,size,mat,kind,profile=-1,panel_size:Vector3=Vector3.ZERO):
 	var dist=pos.distance_to(hit_center)
 	var radial=(pos-hit_center).normalized()
 	if radial.is_zero_approx(): radial=Vector3.UP
 	var strength=clamp(1.-dist/max(.01,radius*1.24),.09,1.)
 	var velocity=hit_dir*(1.1+strength*3.2)+spin(1.25)
 	if is_blast:
-		velocity=(radial+Vector3.UP*.42+spin(.27)).normalized()*(2.3+strength*10.6)*randf_range(.74,1.18)
+		var direction=release_direction((radial+Vector3.UP*.42+spin(.27)).normalized(),panel_size)
+		velocity=direction*(2.3+strength*10.6)*randf_range(.74,1.18)
 	elif charred:
 		velocity=Vector3.DOWN*.62+spin(.65)
 	if pos.y<.55: velocity.y=abs(velocity.y)+.55
@@ -809,7 +844,7 @@ func cut(b,at,r,dir,blast=false,burnt=false):
 		new_blocks.append(a)
 		regions.append([item[0],item[1],a])
 	for item in removed:
-		var chip=fragment(b.to_global(item[0]),item[1],mat,k,Materials.profile(k,b))
+		var chip=fragment(b.to_global(item[0]),item[1],mat,k,Materials.profile(k,b),size)
 		regions.append([item[0],item[1],chip])
 	if b.get_child_count()>2: trim_to_regions(b,regions)
 	if solid and new_blocks: refresh_links(b,new_blocks)
@@ -1373,7 +1408,7 @@ func damage_fallen(r,at,d,range_m,explode):
 		if not removed: continue
 		var regions=[]
 		for item in removed+kept:
-			var chip=fragment(origin+basis*item[0],item[1],stock[2],surface_kind)
+			var chip=fragment(origin+basis*item[0],item[1],stock[2],surface_kind,-1,stock[0])
 			chip.linear_velocity+=r.linear_velocity
 			regions.append([item[0],item[1],chip])
 		var container=Node3D.new()
