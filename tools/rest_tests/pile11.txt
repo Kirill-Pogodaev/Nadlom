@@ -1,0 +1,9 @@
+AT 0 fixed=0 asleep=0 active=762 slow=0 invalid=0 drift=0.0 released=0
+AT 60 fixed=40 asleep=12 active=710 slow=3 invalid=0 drift=0.0 released=217
+AT 120 fixed=61 asleep=0 active=701 slow=16 invalid=0 drift=0.00000047683716 released=586
+AT 180 fixed=53 asleep=75 active=634 slow=75 invalid=0 drift=0.00000047683716 released=849
+AT 240 fixed=53 asleep=6 active=703 slow=470 invalid=0 drift=0.00000047683716 released=1209
+AT 300 fixed=54 asleep=6 active=702 slow=8 invalid=0 drift=0.00000047683716 released=1477
+AT 360 fixed=104 asleep=14 active=644 slow=47 invalid=0 drift=0.00000095367432 released=1696
+BENCH n=180 avg=14.7373611111111 med=9.684 p95=31.334 update med=2.334
+CLEAN 1 orphan 0.0

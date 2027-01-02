@@ -1,15 +1,16 @@
 # Надлом
 
-Исходный проект Godot 4.8, версия 0.30.1-port.5.
+Исходный проект Godot 4.8, версия 0.30.1-port.6.
 
-[Скачать подписанный APK для Android](https://github.com/Kirill-Pogodaev/Nadlom/releases/download/v0.30.1-port.5/Nadlom-Port5.apk)
+[Скачать подписанный APK для Android](https://github.com/Kirill-Pogodaev/Nadlom/releases/download/v0.30.1-port.6/Nadlom-Port6.apk)
 
-[Исходники этой сборки одним архивом](https://github.com/Kirill-Pogodaev/Nadlom/archive/refs/tags/v0.30.1-port.5.zip)
+[Исходники этой сборки одним архивом](https://github.com/Kirill-Pogodaev/Nadlom/archive/refs/tags/v0.30.1-port.6.zip)
 
-Код Android 73, ARM64 и ARMv7. Совместима по подписи с предыдущими тестовыми сборками «Порт».
+Код Android 74, ARM64 и ARMv7. Совместима по подписи с предыдущими тестовыми сборками «Порт».
 
 ## Производительность
 
+- [Покой обломков в несколько слоёв и пробуждение при потере опоры](Сон-обломков.md)
 - [Секции корпуса и зданий, простой, результаты по десяти картам](Секции-и-простой.md)
 - [Данные и сценарии сравнения](tools/section_tests/)
 - [Разрушение корпуса и замеры](Разрушение-корпуса.md)

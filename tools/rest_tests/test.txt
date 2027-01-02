@@ -1,0 +1,15 @@
+CHECK supported chips bind true
+CHECK large dynamic true
+CHECK hold dry true
+CHECK pause keeps support true
+CHECK pose follows hull true
+CHECK held water colliders true
+CHECK buoyant wakes, dense stays true
+CHECK external impulse true
+CHECK contact with falling chip true
+CHECK support destroyed true
+CHECK second floor true
+CHECK below player angle true
+CHECK heel release true
+FINAL 13 checks, failures 0 rest=0 releases=7
+CLEAN 1 orphan 0.0

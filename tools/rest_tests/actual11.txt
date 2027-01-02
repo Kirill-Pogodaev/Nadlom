@@ -1,0 +1,7 @@
+COUNT 99 panels 1217
+AT 60 time_us=479159 wet 0 bodies 100 slow 0 { "active": 97, "held": 3 }
+AT 180 time_us=1222596 wet 0 bodies 100 slow 62 { "no up": 8, "panel": 10, "held": 10, "bulky": 14, "locked": 2, "dynamic base": 7, "active": 19, "long": 21, "sleep": 9 }
+AT 300 time_us=1167868 wet 0 bodies 100 slow 81 { "no up": 10, "held": 11, "bulky": 18, "panel": 13, "dynamic base": 12, "active": 8, "long": 25, "locked": 2, "fixture": 1 }
+AT 420 time_us=1494279 wet 0 bodies 100 slow 3 { "active": 84, "held": 13, "long": 2, "dynamic base": 1 }
+AT 540 time_us=1205912 wet 0 bodies 100 slow 88 { "no up": 11, "held": 12, "bulky": 18, "panel": 15, "dynamic base": 10, "locked": 3, "long": 30, "fixture": 1 }
+CLEAN 1 orphan 0.0
