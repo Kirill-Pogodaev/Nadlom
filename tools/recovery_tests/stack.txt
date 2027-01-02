@@ -1,0 +1,11 @@
+CHECK all five columns bound true
+CHECK middle hit only releases middle and top true
+CHECK base hit releases all three immediately true
+CHECK top hit leaves both supports true
+CHECK loss of middle support true
+CHECK independent stack unaffected true
+CHECK unsupported top falls true
+CHECK panel removal releases all levels true
+CHECK no rest in midair true
+FINAL 9 checks, failures 0
+CLEAN 1 orphan 0.0

@@ -1248,6 +1248,13 @@ func equip(i):
 func clear_ui():
 	for n in ui.get_children(): n.queue_free()
 
+func _diagnostic_label(y,text,size,color="f3f2e9"):
+	var label=txt(508,y,text,size,color)
+	# Reserve the right padding even with long counters and fallback fonts.
+	var width=label.get_minimum_size().x
+	if width>682.:
+		label.add_theme_font_size_override("font_size",maxi(14,floori(size*680./width)))
+
 func rect(x,y,w,h,c):
 	var n=ColorRect.new()
 	ui.add_child(n)
@@ -1393,7 +1400,7 @@ func draw_diagnostics():
 	var top=70 if rows else 182
 	if debris_meter:
 		rect(485,top,728,304,"14242aef")
-		txt(508,top+18,debris_meter.heading,17,GOLD)
+		_diagnostic_label(top+18,debris_meter.heading,17,GOLD)
 		var readings=debris_meter.lines.duplicate()
 		if ship and scraps.is_empty() and readings.size()>1:
 			if not debris_meter.slowest.is_empty():readings[0]=debris_meter.slowest
@@ -1401,10 +1408,11 @@ func draw_diagnostics():
 		elif not ship and fracture and fracture.sections.checked_sections>0:
 			readings.append("Последняя проверка  •  секций %d  •  деталей %d"%[fracture.sections.checked_sections,fracture.sections.checked_parts])
 		var render_row=debris_meter.render_summary()
-		if not render_row.is_empty() and readings.size()<8:readings.append(render_row)
-		var compact=readings.size()>7
+		if not render_row.is_empty():readings.append(render_row)
+		# A recent break and a viewport probe can coexist on rows 8 and 9.
+		var line_step=27 if readings.size()>8 else (30 if readings.size()>7 else 35)
 		for j in readings.size():
-			txt(508,top+50+(30 if compact else 35)*j,readings[j],18 if j==7 else (19 if j==5 else 20))
+			_diagnostic_label(top+50+line_step*j,readings[j],18 if j>=7 else (19 if j==5 else 20))
 	if rows:
 		rect(485,390,728,260,"14242aef")
 		txt(508,407,"ВОДА В КОРПУСЕ   •   Сетка — "+ship.hold.render_state,18,GOLD)
@@ -2064,8 +2072,14 @@ func update_immersion():
 
 func _physics_process(dt):
 	if not active or demo: return
+	# A mission may exit early, pause the map or replace the meter.
+	var meter=debris_meter if not sim_paused else null
+	if meter:meter.begin()
+	_game_tick(dt)
+	if meter and meter==debris_meter and not meter.stopped:meter.end_tick()
+
+func _game_tick(dt):
 	if not sim_paused:
-		if debris_meter:debris_meter.begin()
 		clock+=dt
 		if mission:
 			mission.step(dt)

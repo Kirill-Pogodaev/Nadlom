@@ -13,6 +13,7 @@ var runtime=PackedFloat32Array()
 var blank=PackedFloat32Array()
 var tick=0
 var step_us=0
+var deck_us=0
 var apply_us=0
 var pack_us=0
 var buoy_us=0
@@ -166,9 +167,15 @@ func step(dt:float):
 	runtime[19]=ship.storm_mix
 	runtime[29]=1./g.fluid_hz
 	runtime[31]=ship.lin_vel.y
-	runtime=ClassDB.class_call_static(&"SeverWater",&"debris_step",runtime,ids)
+	if deck.enabled:
+		runtime=ClassDB.class_call_static(&"SeverWater",&"debris_step_supported",runtime,ids,ship.hull.get_instance_id(),deck.STRIDE)
+	else:
+		runtime=ClassDB.class_call_static(&"SeverWater",&"debris_step",runtime,ids)
+	var before_deck=Time.get_ticks_usec()
 	deck.update(self,ship,dt)
-	step_us=Time.get_ticks_usec()-start
+	var end=Time.get_ticks_usec()
+	deck_us+=end-before_deck
+	step_us=end-start
 
 func snapshot()->Array:
 	if ids.is_empty():return [0,0,0,0,0,0,0]

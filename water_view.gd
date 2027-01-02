@@ -9,6 +9,7 @@ const EDGE=0.005
 const SEA_MASK=AABB(Vector3(-9.9,-.81,-4.93),Vector3(19.8,2.80,9.86))
 var hold
 var sea:Node3D
+var boundary
 var pages:Array=[]
 var guard:=AABB()
 var grid:Dictionary={}
@@ -136,6 +137,8 @@ func update(cam:Camera3D,hull:Transform3D):
 	var state=Surface.DRAW if wet else Surface.EMPTY
 	var full=false
 	var sea_blocked=false
+	var exit_blocked=false
+	var merged=false
 	if cam and cam.projection==Camera3D.PROJECTION_PERSPECTIVE and not cam.get_viewport().use_xr:
 		eye=hull.affine_inverse()*cam.get_camera_transform()
 		var proj=cam.get_camera_projection()
@@ -155,11 +158,23 @@ func update(cam:Camera3D,hull:Transform3D):
 					break
 				if wet and state==Surface.DRAW and water!=screen and _covered(w,water,cam.cull_mask) and not hold.touches_surface(limit):
 					state=Surface.BLOCKED
-		if full and sea:
-			# Port sea.gdshader discards this interior and the sum of its
-			# three wave amplitudes is .41. The storm uses a different sea.
+		if full and (sea or boundary):
 			var region=hull*limit
-			sea_blocked=(SEA_MASK.encloses(limit) and limit.position.x>hold.sea_span.x+.08 and limit.end.x<hold.sea_span.y-.08) or region.position.y>.43 or region.end.y<-.43
+			var masked:bool=boundary.encloses_view(limit) if boundary else SEA_MASK.encloses(limit)
+			if boundary:
+				exit_blocked=masked or region.position.y>boundary.max_wave+.05
+			if sea:
+				var inside=masked and limit.position.x>hold.sea_span.x+.08 and limit.end.x<hold.sea_span.y-.08
+				var crest:float=boundary.max_wave+.02 if boundary else .43
+				sea_blocked=inside or region.position.y>crest or region.end.y< -crest
+		# In sea mode the connected interface has exactly zero alpha below
+		# the lowest possible trough minus .18 m. Keep the latest CPU mesh
+		# pending and restore it as soon as any part could become visible.
+		if state==Surface.DRAW and boundary and boundary.mode==2 and (hull*hold.surface_bounds).end.y< -boundary.max_wave-.20:
+			merged=true
+			state=Surface.BLOCKED
+	if boundary:boundary.set_occluded(exit_blocked)
 	_pages(full)
 	if sea and sea.visible==sea_blocked:sea.visible=not sea_blocked
 	hold.present_surface(state)
+	if merged:hold.render_state="в море"

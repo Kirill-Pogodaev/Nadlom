@@ -1,0 +1,10 @@
+CHECK pause entered and solver joined true
+CHECK immersion follows camera true
+CHECK no flash while awaiting solver true
+CHECK new reply and no index true
+CHECK pause entered and solver joined true
+CHECK immersion follows camera true
+CHECK no flash while awaiting solver true
+CHECK new reply and no index true
+CHECK shortened hull restores sea true
+FINAL 9 checks, failures 0 orphan 0.0

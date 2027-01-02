@@ -1,6 +1,14 @@
 extends SceneTree
 func _initialize(): call_deferred("run")
 
+# Still-water test tank. Match hold.step()'s current camera and wave inputs.
+class Tank:
+	var hull:Node3D
+	var panels={}
+	var interior={"doors":[]}
+	var g:Dictionary
+	func wave_height(_x:float,_z:float)->float:return 0.
+
 func run():
 	var h=preload("res://hold.gd").new(4096,.32,3)
 	h.state[45]=1.
@@ -10,7 +18,9 @@ func run():
 	var player=Node3D.new()
 	root.add_child(player)
 	var pairs=[]
-	var scene={"hull":hull,"panels":{},"interior":{"doors":[]},"g":{"player":player,"fluid":{"solver":{"floaters":pairs}}}}
+	var scene=Tank.new()
+	scene.hull=hull
+	scene.g={"player":player,"camera":null,"fluid":{"solver":{"floaters":pairs}}}
 	for spec in [[Vector3(0,-.1,0),Vector3(6.,.2,4.)],[Vector3(3,1,0),Vector3(.1,6,4)],[Vector3(-3,1,0),Vector3(.1,6,4)],[Vector3(0,1,-2),Vector3(6,6,.1)],[Vector3(0,1,2),Vector3(6,6,.1)]]:
 		var floor_body=StaticBody3D.new()
 		root.add_child(floor_body)

@@ -10,9 +10,16 @@ var mode:=-1
 var last_time:=-INF
 var last_sea_time:=-INF
 var air:Array=[]
+var max_wave:=0.
+var vessel:WeakRef
+var requested:=false
+var occluded:=false
 
 func setup(ship):
 	name="SeaBoundary"
+	vessel=weakref(ship)
+	max_wave=.41*absf(ship.wave_amp)+.55*absf(ship.storm_mix)
+	if ship.draws:ship.draws.sight.boundary=self
 	cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	water=ship.hold.surface_node.material_override
 	sea=ShaderMaterial.new()
@@ -50,7 +57,11 @@ func _resize(ship):
 		st.add_vertex(a[i])
 		st.add_vertex(a[i+1])
 	while x<span.y:
-		x=minf(span.y,x+.5)
+		# The middle 22 m have identical rings. Keep exactly the original
+		# endpoints before the curved sections, including after a cut.
+		var step=.5
+		if x>=-12. and x<9.5:step=.5*floorf((10.-x)*2.)
+		x=minf(span.y,x+step)
 		var b=_ring(ship,x)
 		for j in a.size():
 			var k=(j+1)%a.size()
@@ -68,6 +79,31 @@ func _resize(ship):
 	st.index()
 	mesh=st.commit()
 
+# The visible frustum ends at an intact opaque wall. Its hull-local box
+# must be strictly inside BOTH the exit mesh and the ocean shader mask.
+func encloses_view(box:AABB)->bool:
+	if box.position.x<=span.x+.09 or box.end.x>=span.y-.09:return false
+	if box.position.y<=-1.77 or box.end.y>=1.99:return false
+	var ship=vessel.get_ref()
+	if not ship:return false
+	# Include the next ring on each end. Width is constant on long strips
+	# and tapers monotonically towards either end outside the middle.
+	var width=minf(ship.beam(box.position.x-.51),ship.beam(box.end.x+.51))
+	if box.position.y<-.82:
+		# The four straight chords are inside the analytic bilge. Bound
+		# by the lower ring, never the outer arc, near the curved bottom.
+		for i in range(1,5):
+			var y=-.82-.96*sin(i*PI/8.)
+			if y<=box.position.y:
+				width=ship.bilge_z(width,y)
+				break
+	return maxf(absf(box.position.z),absf(box.end.z))<width-.06
+
+func set_occluded(blocked:bool):
+	if occluded==blocked:return
+	occluded=blocked
+	visible=requested and not blocked
+
 func update_view(ship,cam:Vector3,paused:bool,was_wet:bool)->bool:
 	if span.x!=ship.x_min_hull or span.y!=ship.x_max_hull:_resize(ship)
 	var p:Vector3=ship.hull.to_local(cam)
@@ -82,9 +118,10 @@ func update_view(ship,cam:Vector3,paused:bool,was_wet:bool)->bool:
 		mode=next
 		water.set_shader_parameter("camera_mode",mode)
 	# Dry eyes can see through a breach, a porthole or an open hatch.
-	var show_exit=not submerged and (interior or (ship.breached and p.y>2. and p.y<7. and absf(p.z)<6. and p.x>span.x-1. and p.x<span.y+1.))
+	requested=not submerged and (interior or (ship.breached and p.y>2. and p.y<7. and absf(p.z)<6. and p.x>span.x-1. and p.x<span.y+1.))
+	var show_exit=requested and not occluded
 	if visible!=show_exit:visible=show_exit
-	if visible and last_sea_time!=ship.wave_time:
+	if requested and last_sea_time!=ship.wave_time:
 		last_sea_time=ship.wave_time
 		sea.set_shader_parameter("sea_time",last_sea_time)
 	if ship.hold.count>0 and last_time!=ship.wave_time:

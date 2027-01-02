@@ -7,10 +7,13 @@ const WINDOW=10000000
 var time=PackedInt64Array()
 var frame=PackedInt32Array()
 var physics=PackedInt32Array()
+var outside=PackedInt32Array()
 var steps=PackedInt32Array()
 var bend=PackedInt32Array()
 var moves=PackedInt32Array()
 var exchange=PackedInt32Array()
+var bodies=PackedInt32Array()
+var deck=PackedInt32Array()
 var vessel=PackedInt32Array()
 var vessel_us=0
 var hydro=PackedInt32Array()
@@ -18,6 +21,8 @@ var solves=PackedInt32Array()
 var records=0
 var last=0
 var start=0
+var tick_start=0
+var game_us=0
 var ticks=0
 var bend_us=0
 var move_us=0
@@ -90,6 +95,8 @@ func render_summary()->String:
 	if not last_probe or last-last_probe>WINDOW:return ""
 	var cpu="%.1f мс"%(cpu_sum/cpu_samples) if cpu_samples>0 else "н/д"
 	var gpu="%.1f мс"%(gpu_sum/gpu_samples) if gpu_samples>0 else "н/д"
+	if cpu_samples>0:cpu+=" ×%d"%cpu_samples
+	if gpu_samples>0:gpu+=" ×%d"%gpu_samples
 	return "Рендер при просадке  •  CPU %s  •  GPU %s"%[cpu,gpu]
 
 # Damage events only. Timings end before the next water and Jolt steps.
@@ -103,11 +110,15 @@ func cut(started:int,before_links:int):
 	cuts+=1
 
 func _init():
-	for array in [time,frame,physics,steps,bend,moves,exchange,vessel,hydro,solves,cut_times,cut_cost,link_cost]:array.resize(CAP)
+	for array in [time,frame,physics,outside,steps,bend,moves,exchange,bodies,deck,vessel,hydro,solves,cut_times,cut_cost,link_cost]:array.resize(CAP)
 
 func begin():
-	if ticks==0:start=Time.get_ticks_usec()
+	tick_start=Time.get_ticks_usec()
+	if ticks==0:start=tick_start
 	ticks+=1
+
+func end_tick():
+	game_us+=Time.get_ticks_usec()-tick_start
 
 func record(fluid):
 	if stopped:return
@@ -122,21 +133,30 @@ func record(fluid):
 		time[j]=now
 		frame[j]=now-last
 		physics[j]=now-start if ticks else 0
+		# Elapsed time outside main._game_tick, including engine steps,
+		# other callbacks and waits. Neither CPU time nor a Jolt-only timer.
+		outside[j]=maxi(0,physics[j]-game_us)
 		steps[j]=ticks
 		bend[j]=bend_us
 		moves[j]=move_us
 		vessel[j]=vessel_us
-		exchange[j]=flow_us+(fluid.pack_us+fluid.apply_us if fluid else 0)
+		# Pack/apply run INSIDE ship.step. Deck bookkeeping is part of
+		# fluid.step, separate from the native adapter and worker buoyancy.
+		exchange[j]=fluid.pack_us+fluid.apply_us if fluid else 0
+		deck[j]=fluid.deck_us if fluid else 0
+		bodies[j]=maxi(0,flow_us-deck[j])
 		hydro[j]=fluid.buoy_us if fluid else 0
 		solves[j]=fluid.solves if fluid else 0
 		records+=1
 	last=now
 	ticks=0
+	game_us=0
 	bend_us=0
 	move_us=0
 	flow_us=0
 	vessel_us=0
 	if fluid:
+		fluid.deck_us=0
 		fluid.pack_us=0
 		fluid.apply_us=0
 		fluid.buoy_us=0
@@ -190,6 +210,9 @@ func freeze(scraps:Array,fluid):
 	var held=fluid.deck.held.size() if fluid and "deck" in fluid else 0
 	var total=0
 	var step=0
+	var other=0
+	var body_time=0
+	var deck_time=0
 	var count=0
 	var stress=0
 	var draw=0
@@ -207,6 +230,9 @@ func freeze(scraps:Array,fluid):
 		ms.append(frame[j])
 		if peak_frame<0 or frame[j]>frame[peak_frame]:peak_frame=j
 		step+=physics[j]
+		other+=outside[j]
+		body_time+=bodies[j]
+		deck_time+=deck[j]
 		count+=steps[j]
 		hull+=vessel[j]
 		if steps[j]>=Engine.max_physics_steps_per_frame:saturated+=1
@@ -221,20 +247,20 @@ func freeze(scraps:Array,fluid):
 		var k=peak_frame
 		slowest="Пик %.1f мс  •  физика %.1f  •  судно %.1f  •  тиков %d"%[frame[k]*.001,physics[k]*.001,vessel[k]*.001,steps[k]]
 	lines.append("Всего %d    •    Активны %d    •    Спят %d"%[n,n-asleep-fixed,asleep]+("   •   Закреплено %d"%held if held else ("    •    Фикс. %d"%fixed if fixed else "")))
-	lines.append("В воде %d    •    Лёгкий режим %d    •    С контактом %d"%[water[1],water[2],touching])
+	lines.append("В воде %d  •  Лёгкий режим %d  •  Контакт %d  •  Почти стоят %d"%[water[1],water[2],touching,still])
 	if ms.size()>0 and total>0:
 		heading+="   /   %.1f с    •    %.2f тика/кадр    •    Физика %.1f мс/кадр"%[total*.000001,float(count)/ms.size(),step/(1000.*ms.size())]
 		ms.sort()
 		lines.append("Кадр %.2f мс    •    p95 %.2f мс    •    %.1f FPS"%[total/(1000.*ms.size()),ms[ceili(.95*ms.size())-1]*.001,ms.size()*1000000./total])
 	else:lines.append("Для оценки кадра нужно немного игрового времени")
 	if count>0:
-		lines.append("Физика %.2f мс/тик   •   Изгиб %.2f   •   Позы %.2f мс"%[step/(1000.*count),stress/(1000.*count),draw/(1000.*count)])
+		var scale=1./(1000.*count)
+		lines.append("Физика %.2f мс/тик  •  Вне main.gd %.2f  •  Изгиб %.2f  •  Позы %.2f"%[step*scale,other*scale,stress*scale,draw*scale])
+		var status="Предел тиков %d%%"%roundi(100.*saturated/maxi(1,ms.size()))
 		if fluid:
-			var row="Обмен с водой %.2f мс/тик"%(flow/(1000.*count))
-			if jobs>0:row+="   •   Плавучесть %.2f мс/шаг"%(force/(1000.*jobs))
-			lines.append(row)
-		var status="Почти стоят %d  •  Предел тиков %d%%"%[still,roundi(100.*saturated/maxi(1,ms.size()))]
-		if fluid:status+="  •  Судно %.2f мс/тик"%(hull/(1000.*count))
+			lines.append("Обмен с водой %.2f  •  Тела %.2f  •  Крепления %.2f мс/тик"%[flow*scale,body_time*scale,deck_time*scale])
+			status+="  •  Судно %.2f мс/тик"%(hull*scale)
+			if jobs>0:status+="  •  Плавучесть %.2f мс/шаг"%(force/(1000.*jobs))
 		lines.append(status)
 	lines.append(("Вызовов %d   •   Примитивов %.1f тыс."%[draw_calls,primitives*.001] if draw_calls>=0 else "Отрисовка —")+"    •    "+memory())
 	var ncuts=0

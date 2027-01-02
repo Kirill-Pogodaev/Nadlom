@@ -12,6 +12,9 @@ static Method d_linear_damp,d_angular_damp,d_count,d_transform,d_main,d_pose,d_s
               d_impulse,d_spin,d_force,d_torque,d_constant,d_current;
 static GDExtensionPtrUtilityFunction d_sine,d_power;
 static int d_ready;
+static Method d_rid,d_direct,d_normal,d_point,d_other_id,d_shape,d_num;
+static void *d_server;
+static int d_hints;
 static Method debris_method(const char *class_name,const char *func,uint32_t hash){
     API(StringNameNewWithLatin1Chars) make_name=(API(StringNameNewWithLatin1Chars))api("string_name_new_with_latin1_chars");
     GDExtensionPtrDestructor drop_name=((API(VariantGetPtrDestructor))api("variant_get_ptr_destructor"))(GDEXTENSION_VARIANT_TYPE_STRING_NAME);
@@ -42,6 +45,16 @@ static void debris_init(void){
     cast_object=(API(ObjectCastTo))api("object_cast_to");
     id_array=((API(GetVariantGetInternalPtrFunc))api("variant_get_ptr_internal_getter"))(ID_ARRAY);
     id_at=(API(PackedInt64ArrayOperatorIndexConst))api("packed_int64_array_operator_index_const");
+    d_rid=debris_method("CollisionObject3D","get_rid",2944877500u);
+    d_direct=debris_method("PhysicsServer3D","body_get_direct_state",3029727957u);
+#define STATE_BIND(method,hash) debris_method("PhysicsDirectBodyState3D",method,hash)
+    d_num=STATE_BIND("get_contact_count",3905245786u);
+    d_normal=STATE_BIND("get_contact_local_normal",711720468u);
+    d_point=STATE_BIND("get_contact_local_position",711720468u);
+    d_other_id=STATE_BIND("get_contact_collider_id",923996154u);
+    d_shape=STATE_BIND("get_contact_collider_shape",923996154u);
+#undef STATE_BIND
+    d_hints=d_rid && d_direct && d_num && d_normal && d_point && d_other_id && d_shape;
     d_main=debris_method("Thread","is_main_thread",2240911060u);
     d_pose=debris_method("Node3D","get_global_transform",3229777777u);
     d_set_pose=debris_method("Node3D","set_global_transform",2952846383u);
@@ -132,7 +145,7 @@ typedef struct {
     float air_linear,air_angular,friction,probes;              /* 28..31 */
     float deck; /* 32: 0 free, 1 floor, -1 overhead, 2 water release requested */
     Axes deck_axes; V deck_pos; /* 33..44, hull frame, metres, no scale */
-    float deck_next; /* 45: link to another event in this tick, one-based */
+    float deck_next; /* 45: held event link or free-row support hint for this tick */
 } Debris;
 SEVER_STATIC_ASSERT(sizeof(Debris)==D_ROW*sizeof(float),"debris layout");
 static inline int small_chip(const Debris *r){return r->span<=.68f && r->volume<=.14f;}
@@ -559,12 +572,79 @@ static void debris_query(const float *s,const int64_t *ids,float *box,int n){
     }
     box[0]=(float)found;
 }
+/* The free row has no event link. Reuse it for a one-tick support hint:
+ * negative: no possible support, zero: script must resolve the manifold,
+ * positive: all eligible contacts point to one hull shape (index + 1).
+ * Never store a direct-state pointer, decide stability or change impulses here.
+ * Ambiguous contacts/near-threshold rounding go through the full script. */
+static float floor_hint(void *body,V up,uint64_t hull){
+    uint64_t rid=0;
+    void *state=0;
+    water_ptrcall(d_rid,body,0,&rid);
+    const void *params[1]={&rid};
+    water_ptrcall(d_direct,d_server,params,&state);
+    if(!state)return 0;
+    int64_t count=0,one=-1;
+    water_ptrcall(d_num,state,0,&count);
+    Pose pose;water_ptrcall(d_pose,body,0,&pose);
+    for(int64_t i=0;i<count;i++){
+        V normal,point;
+        const void *arg[1]={&i};
+        water_ptrcall(d_normal,state,arg,&normal);
+        float cos_up=dot(normal,up);
+        if(cos_up<.96498f)continue;
+        if(!(cos_up>.96502f))return 0;
+        water_ptrcall(d_point,state,arg,&point);
+        float dy=dot(sub(point,pose.pos),up);
+        if(dy>-.00798f)continue;
+        if(!(dy<-.00802f))return 0;
+        uint64_t other=0;int64_t shape=0;
+        water_ptrcall(d_other_id,state,arg,&other);
+        if(other!=hull)return 0;
+        water_ptrcall(d_shape,state,arg,&shape);
+        if(shape<0 || shape>=16777215 || (one>=0 && shape!=one))return 0;
+        one=shape;
+    }
+    return one<0?-1.f:(float)((int)one+1);
+}
+static void support_hints(float *s,const int64_t *ids,int n,uint64_t hull,int stride){
+    Debris *rows=(Debris*)(s+D_HEAD);
+    V up=hull_axes(s).y;
+    /* The physics singleton is registered after scene class initialization. */
+    if(!d_server){
+        API(StringNameNewWithLatin1Chars) make_name=(API(StringNameNewWithLatin1Chars))api("string_name_new_with_latin1_chars");
+        GDExtensionPtrDestructor drop_name=((API(VariantGetPtrDestructor))api("variant_get_ptr_destructor"))(GDEXTENSION_VARIANT_TYPE_STRING_NAME);
+        uint64_t name;
+        make_name(&name,"PhysicsServer3D",0);
+        d_server=((API(GlobalGetSingleton))api("global_get_singleton"))(&name);
+        drop_name(&name);
+    }
+    /* Use the same stride as the script even on freestanding ARMv7. */
+    int start=stride==3?(int)((uint32_t)s[2]%3u):0;
+    for(int j=start;j<n;j+=stride){
+        Debris *r=rows+j;
+        if(r->deck!=0)continue;
+        r->deck_next=0;
+        if(!d_hints || !d_server || !hull)continue;
+        if(r->full>0 || r->locked!=0 || r->span>1.501f || r->volume>.281f){
+            r->deck_next=-1;
+            continue;
+        }
+        void *body=debris_body(ids[j]);
+        if(!body || body_flag(body,d_sleep) || !supported(body)){
+            r->deck_next=-1;
+            continue;
+        }
+        V side=r->wet>0 && r->ratio>=1.f?mul(up,-1.f):up;
+        r->deck_next=floor_hint(body,side,hull);
+    }
+}
 /* Each public method returns a distinct COW array to its caller. No write to
  * the caller's argument variant and no shared scratch between worlds. */
 static void call_debris(void *u,void *self,const void *const *a,GDExtensionInt argc,void *ret,GDExtensionCallError *err){
     int op=(int)(uintptr_t)u;
     err->error=GDEXTENSION_CALL_ERROR_INVALID_ARGUMENT;err->argument=0;err->expected=PACK;
-    if(!d_ready || !body_flag(0,d_main) || argc!=(op==5?3:op) || type(a[0])!=PACK ||
+    if(!d_ready || !body_flag(0,d_main) || argc!=(op==6?4:op==5?3:op) || type(a[0])!=PACK ||
        type(a[1])!=ID_ARRAY || !enough((void*)a[0],D_HEAD-1))return;
     const float *s=read_at(get_array((void*)a[0]),0);
     if(!(s[0]>=1 && s[0]<16777216.f && s[1]>0 && s[1]<=1.f &&
@@ -596,7 +676,15 @@ static void call_debris(void *u,void *self,const void *const *a,GDExtensionInt a
         debris_apply(data_at(get_array(ret),0),ids,packet,launch,n,count);
     }else{
         destroy(ret);copy(ret,a[0]);
-        debris_step(data_at(get_array(ret),0),ids,n);
+        float *result=data_at(get_array(ret),0);
+        if(op==6){
+            int64_t hull=0,stride=0;
+            if(type(a[2])!=INTT || type(a[3])!=INTT)return;
+            to_int(&hull,(void*)a[2]);to_int(&stride,(void*)a[3]);
+            if(stride!=3 && stride!=1)return;
+            debris_step(result,ids,n);
+            support_hints(result,ids,n,(uint64_t)hull,(int)stride);
+        }else debris_step(result,ids,n);
     }
     err->error=GDEXTENSION_CALL_OK;
 }
@@ -646,6 +734,12 @@ static void register_debris(void){
     GDExtensionClassMethodInfo draw={.name=names+21,.call_func=draw_debris,.method_flags=49,
         .has_return_value=0,.argument_count=3,.arguments_info=draw_args,.arguments_metadata=meta};
     ((API(ClassdbRegisterExtensionClassMethod))api("classdb_register_extension_class_method"))(library,names,&draw);
+    GDExtensionPropertyInfo support_args[4]={inputs[0],inputs[1],
+        {INTT,names+29,names+4,0,&empty,6},{INTT,names+30,names+4,0,&empty,6}};
+    GDExtensionClassMethodInfo hints={.name=names+28,.method_userdata=(void*)(uintptr_t)6,
+        .call_func=call_debris,.method_flags=49,.has_return_value=1,.return_value_info=inputs,
+        .argument_count=4,.arguments_info=support_args,.arguments_metadata=meta};
+    ((API(ClassdbRegisterExtensionClassMethod))api("classdb_register_extension_class_method"))(library,names,&hints);
     for(int count=2;count<=5;count++){
         int name_index=count==5?23:13+count;
         GDExtensionClassMethodInfo b={.name=names+name_index,.method_userdata=(void*)(uintptr_t)count,

@@ -1,0 +1,16 @@
+CHECK dry compartment below sea level true
+CHECK 96000 particles frozen true
+CHECK first wet eye true
+METRIC first_us=823 total_320_us=190608 old_wet=101 new_wet=320
+CHECK all 320 wet samples, single index true
+CHECK no simulation or mutation during pause true
+CHECK rolled hold true
+CHECK air pocket remains clear true
+CHECK above liquid stays dry true
+CHECK ocean immersion true
+CHECK ocean to flooded hold true
+CHECK dry after drain true
+CHECK resume frees pause index true
+CHECK storm sea true
+CHECK storm fog fully restored true
+FINAL 14 checks, failures 0 orphan 0.0

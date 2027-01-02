@@ -1,0 +1,10 @@
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+WORK 4 logical=3 max_ticks=8 extra_us=0
+GAME level=3 panels=1169 n=395 bodies=395 wet=81847 start_hash=3958980136 limit=96000
+MARK 100 held=0 steps=16 active=true y=-1.2010852098465
+PUMP 190 held=278 on top=133 overhead=145 particles 80659 remaining 0
+AFTER_DRAIN still held=0 total=132
+MARK 200 held=131 steps=32 active=true y=-2.0461061000824
+FALL 145 of 145
+CLEAN nodes=1 orphan=0.0

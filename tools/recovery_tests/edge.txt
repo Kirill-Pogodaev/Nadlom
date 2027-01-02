@@ -1,0 +1,7 @@
+CHECK flat dry fragment longer than 68 cm true
+CHECK single short fixture true
+CHECK opt out true
+CHECK drifting fragment never latched true
+CHECK both dynamic after support loss true
+FINAL 5 checks, failures 0
+CLEAN 1 orphan 0.0

@@ -18,6 +18,7 @@ uniform float storm_mix = 0.0;
 uniform float sea_time = 0.0;
 varying vec3 surface;
 varying vec2 slope;
+varying vec3 hull_pos;
 
 void vertex() {
 	vec3 base = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -38,17 +39,19 @@ void vertex() {
 		+ vec2(-0.18, 0.12) * (0.14 * cos(b))
 		+ vec2(0.49, 0.37) * (0.05 * cos(c))) * wave_amp + s_sl;
 	surface = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	// Affine transform commutes with perspective-correct interpolation.
+	hull_pos = vec3(dot(ship_inverse_x.xyz, surface) + ship_inverse_x.w,
+		dot(ship_inverse_y.xyz, surface) + ship_inverse_y.w,
+		dot(ship_inverse_z.xyz, surface) + ship_inverse_z.w);
 }
 
 void fragment() {
 	vec2 at = surface.xz;
 	float wake = 0.0;
-	if (ship_mask > 0.5) {
-		vec3 local = vec3(
-			dot(ship_inverse_x.xyz, surface) + ship_inverse_x.w,
-			dot(ship_inverse_y.xyz, surface) + ship_inverse_y.w,
-			dot(ship_inverse_z.xyz, surface) + ship_inverse_z.w
-		);
+	vec3 local = hull_pos;
+	// Outside this expanded box both the hull mask and its wake are zero.
+	if (ship_mask > 0.5 && local.y > -1.78 && local.y < 2.13 && abs(local.z) < 5.85
+			&& local.x > ship_span.x - 0.85 && local.x < ship_span.y + 0.85) {
 		// Match the cargo ship hull curve (x = -22..22, beam = 5.0).
 		float beam = 5.0;
 		if (local.x > 10.0) {

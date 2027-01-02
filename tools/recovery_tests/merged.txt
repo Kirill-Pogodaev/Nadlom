@@ -1,0 +1,4 @@
+EYE (0.0, -0.9, 6.6) mode 2 в море uploads 0 tris 4498
+EYE (0.1, -0.95, 6.5) mode 2 в море uploads 0 tris 4498
+EYE (0.1, 0.45, 1.9) mode 0 в кадре uploads 1 tris 4498
+FINAL 0 failures orphan 0.0

@@ -5,7 +5,7 @@
 #define API(n) GDExtensionInterface##n
 static API(GetProcAddress) api;
 static GDExtensionClassLibraryPtr library;
-static uint64_t names[28], empty;
+static uint64_t names[31], empty;
 static GDExtensionVariantGetInternalPtrFunc get_array, get_vec3_arr, get_int32_arr, get_arr;
 static API(PackedFloat32ArrayOperatorIndex) data_at;
 static API(PackedFloat32ArrayOperatorIndexConst) read_at;
@@ -335,6 +335,9 @@ static void startup(void *u,GDExtensionInitializationLevel level) {
     name(names+25,"panel_groups",0);
     name(names+26,"panel_section",0);
     name(names+27,"pause_cells",0);
+    name(names+28,"debris_step_supported",0);
+    name(names+29,"hull_id",0);
+    name(names+30,"support_stride",0);
     static GDExtensionClassCreationInfo6 spec={.is_abstract=1,.is_exposed=1,.free_instance_func=unused_free};
     ((API(ClassdbRegisterExtensionClass6))api("classdb_register_extension_class6"))(library,names,names+1,&spec);
     register_debris();
@@ -388,7 +391,7 @@ static void shutdown(void *u,GDExtensionInitializationLevel level){
     if(level!=GDEXTENSION_INITIALIZATION_SCENE)return;
     ((API(ClassdbUnregisterExtensionClass))api("classdb_unregister_extension_class"))(library,names);
     GDExtensionPtrDestructor drop=((API(VariantGetPtrDestructor))api("variant_get_ptr_destructor"))(GDEXTENSION_VARIANT_TYPE_STRING_NAME);
-    for(int i=0;i<28;i++)drop(names+i);
+    for(int i=0;i<31;i++)drop(names+i);
     release_dynamic_links();
     water_pool_shutdown();
 }
